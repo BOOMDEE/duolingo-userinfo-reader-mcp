@@ -1,0 +1,206 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  DUOLINGO_USERINFO_ENDPOINT,
+  lookupPublicProfile,
+  lookupPublicProfiles,
+  MAX_BATCH_SIZE,
+  normalizeUsername,
+  sanitizePublicProfile,
+} from "../src/duolingo-api";
+
+function jsonResponse(payload: unknown, status = 200): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8" },
+  });
+}
+
+describe("normalizeUsername", () => {
+  it("trims valid usernames and supports Unicode letters", () => {
+    expect(normalizeUsername("  learner_01  ")).toBe("learner_01");
+    expect(normalizeUsername("学習者-01")).toBe("学習者-01");
+  });
+
+  it.each(["", "   ", "person@example.com", "name/path", "bad?query", "x".repeat(51)])(
+    "rejects invalid lookup input %s",
+    (input) => {
+      expect(() => normalizeUsername(input)).toThrow();
+    },
+  );
+});
+
+describe("sanitizePublicProfile", () => {
+  it("keeps public profile/course/achievement fields and drops sensitive or uncertain fields", () => {
+    const profile = sanitizePublicProfile({
+      id: 123,
+      username: "learner",
+      name: "Learner",
+      bio: "Learning Japanese",
+      picture: "https://duolingo-images.s3.amazonaws.com/avatar.jpg",
+      profileCountry: "JP",
+      creationDate: 1_700_000_000,
+      streak: 42,
+      totalXp: 9000,
+      currentCourseId: "DUOLINGO_JA_EN",
+      learningLanguage: "ja",
+      fromLanguage: "en",
+      email: "must-never-return@example.com",
+      emailVerified: true,
+      phone: "+1-555-0100",
+      hasPhoneNumber: true,
+      token: "secret",
+      roles: ["admin"],
+      privacySettings: { discoverable: true },
+      joinedClassroomIds: ["internal-class"],
+      internalFlag: "hidden",
+      streakData: { currentStreak: 42, privateActivityLog: [1, 2] },
+      courses: [
+        {
+          id: "DUOLINGO_JA_EN",
+          title: "Japanese",
+          learningLanguage: "ja",
+          fromLanguage: "en",
+          xp: 500,
+          crowns: 20,
+          authorId: "internal-author",
+          healthEnabled: false,
+          classroomId: "private-class",
+        },
+      ],
+      achievements: [
+        {
+          id: "streak_10",
+          name: "On a roll",
+          progress: 10,
+          iconUrl: "https://example.com/achievement.png",
+          email: "must-never-return@example.com",
+          internalPayload: "hidden",
+        },
+      ],
+      _achievements: [{ secret: "hidden" }],
+    });
+
+    expect(profile).toEqual({
+      id: 123,
+      username: "learner",
+      name: "Learner",
+      bio: "Learning Japanese",
+      picture: "https://duolingo-images.s3.amazonaws.com/avatar.jpg",
+      streak: 42,
+      totalXp: 9000,
+      currentCourseId: "DUOLINGO_JA_EN",
+      learningLanguage: "ja",
+      fromLanguage: "en",
+      courses: [
+        {
+          id: "DUOLINGO_JA_EN",
+          title: "Japanese",
+          learningLanguage: "ja",
+          fromLanguage: "en",
+          xp: 500,
+          crowns: 20,
+        },
+      ],
+      achievements: [
+        {
+          id: "streak_10",
+          name: "On a roll",
+          progress: 10,
+          iconUrl: "https://example.com/achievement.png",
+        },
+      ],
+      streakData: { currentStreak: 42 },
+    });
+    expect(profile).not.toHaveProperty("profileCountry");
+    expect(profile).not.toHaveProperty("creationDate");
+  });
+
+  it("rejects non-HTTPS profile image URLs", () => {
+    expect(sanitizePublicProfile({ picture: "javascript:alert(1)" })).toEqual({});
+  });
+});
+
+describe("lookupPublicProfile", () => {
+  it("uses only the fixed Duolingo username endpoint and returns filtered JSON", async () => {
+    const invalidFetch = vi.fn() as unknown as typeof fetch;
+    const invalidResult = await lookupPublicProfile("learner name", invalidFetch);
+    expect(invalidResult.status).toBe("error");
+    expect(invalidResult.error?.code).toBe("invalid_username");
+    expect(invalidFetch).not.toHaveBeenCalled();
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      expect(url.origin + url.pathname).toBe(DUOLINGO_USERINFO_ENDPOINT);
+      expect(url.searchParams.get("username")).toBe("learner_1");
+      return jsonResponse({
+        users: [
+          {
+            username: "learner_1",
+            totalXp: 123,
+            email: "should-not-leak@example.com",
+            profileCountry: "JP",
+          },
+        ],
+      });
+    }) as unknown as typeof fetch;
+
+    const result = await lookupPublicProfile("learner_1", fetchMock);
+    expect(result).toEqual({
+      username: "learner_1",
+      status: "ok",
+      profile: { username: "learner_1", totalXp: 123 },
+    });
+  });
+
+  it("returns not_found for an empty users array", async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ users: [] })) as unknown as typeof fetch;
+    await expect(lookupPublicProfile("missing_user", fetchMock)).resolves.toEqual({
+      username: "missing_user",
+      status: "not_found",
+      profile: null,
+    });
+  });
+
+  it("turns upstream rate limiting into a safe structured error", async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ error: "private upstream detail" }, 429)) as unknown as typeof fetch;
+    const result = await lookupPublicProfile("learner_1", fetchMock);
+    expect(result.status).toBe("error");
+    expect(result.error?.code).toBe("rate_limited");
+    expect(JSON.stringify(result)).not.toContain("private upstream detail");
+  });
+});
+
+describe("lookupPublicProfiles", () => {
+  it("preserves input order and rejects repeated usernames", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const username = new URL(String(input)).searchParams.get("username") ?? "";
+      return jsonResponse({ users: [{ username, totalXp: 1 }] });
+    }) as unknown as typeof fetch;
+    const results = await lookupPublicProfiles(["one", "two"], fetchMock);
+    expect(results.map((item) => item.username)).toEqual(["one", "two"]);
+    await expect(lookupPublicProfiles(["One", "one"], fetchMock)).rejects.toThrow(/Duplicate/);
+  });
+
+  it("caps concurrent upstream requests at three", async () => {
+    let active = 0;
+    let peak = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      active -= 1;
+      const username = new URL(String(input)).searchParams.get("username") ?? "";
+      return jsonResponse({ users: [{ username, totalXp: 1 }] });
+    }) as unknown as typeof fetch;
+    const usernames = Array.from({ length: MAX_BATCH_SIZE }, (_, index) => `user_${index}`);
+    const results = await lookupPublicProfiles(usernames, fetchMock);
+    expect(results).toHaveLength(MAX_BATCH_SIZE);
+    expect(peak).toBeLessThanOrEqual(3);
+    expect(peak).toBe(3);
+  });
+
+  it("enforces the batch size limit", async () => {
+    const usernames = Array.from({ length: MAX_BATCH_SIZE + 1 }, (_, index) => `user_${index}`);
+    await expect(lookupPublicProfiles(usernames)).rejects.toThrow(/between 1 and/);
+  });
+});

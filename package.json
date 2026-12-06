@@ -1,0 +1,35 @@
+{
+  "name": "duolingo-userinfo-reader-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A Cloudflare Workers MCP server for structured public Duolingo profile lookups.",
+  "license": "Apache-2.0",
+  "author": "尹嘉骐",
+  "type": "module",
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "wrangler dev --config wrangler.jsonc",
+    "deploy": "wrangler deploy --config wrangler.jsonc",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "pnpm typecheck && pnpm test",
+    "docs:dev": "vitepress dev docs",
+    "docs:build": "vitepress build docs",
+    "docs:preview": "vitepress preview docs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.4.0",
+    "agents": "0.35.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261203.1",
+    "typescript": "5.9.3",
+    "vitepress": "1.6.4",
+    "vitest": "5.1.2",
+    "wrangler": "4.171.0"
+  }
+}
