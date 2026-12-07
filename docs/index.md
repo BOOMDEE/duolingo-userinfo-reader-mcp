@@ -40,6 +40,6 @@ features:
 - [数据字段与过滤规则](DATA-FIELDS)：哪些公开字段会返回，哪些字段永远丢弃。
 - [隐私与安全](SECURITY)：批量限制、上游接口风险和公开部署注意事项。
 - [开发、测试与排错](DEVELOPMENT)：本地启动与验证方式。
-- [GitHub Actions 部署](DEPLOYMENT)：Cloudflare Secrets、域名要求和手动部署步骤。
+- [GitHub Actions 部署](DEPLOYMENT)：Wrangler 设备登录、公开日志风险、域名要求和手动部署步骤。
 
 > 本项目使用 Duolingo 网站的未文档化接口，不是 Duolingo 官方产品。接口可能变化或限流；请只查询有正当理由且明确提供的用户名。

@@ -12,7 +12,8 @@
 - **Cloudflare：MCP Server / `createMcpHandler`** — <https://developers.cloudflare.com/agents/model-context-protocol/apis/handler-api/>。说明 `agents/mcp/server` 的 stateless handler、MCP SDK v2 服务器工厂、工具注册和 Worker 调用形式。本项目用 `structuredContent` 返回 JSON，同时兼容 MCP 的 SSE/JSON 响应协商。
 - **Cloudflare：Workers Static Assets** — <https://developers.cloudflare.com/workers/static-assets/>。说明 Wrangler `assets.directory` 如何把静态目录部署到 Workers。VitePress 输出目录为 `docs/.vitepress/dist`。
 - **Cloudflare：Custom Domains** — <https://developers.cloudflare.com/workers/configuration/routing/custom-domains/>。说明自定义域名需要 Cloudflare 中 Active 的 zone，Wrangler 可用 `routes` 的 `custom_domain` 配置；Cloudflare 会处理 DNS 与证书，主机名不能有冲突 CNAME，目标 zone 必须由账户控制。
+- **Cloudflare：Wrangler 设备授权登录** — <https://developers.cloudflare.com/changelog/post/2026-08-04-wrangler-login-device-flow/>。说明 `wrangler login --device`、`--browser=false`、设备码与授权链接，以及约 5 分钟的批准时限。
 
 ## 项目对来源的处理
 
-本仓库只保存以上公开资料的链接和技术要点，不把外部资料中的用户资料、密钥或其他敏感内容写入文档。Cloudflare 和 Duolingo 的在线行为仍须在审阅批准后通过正式部署环境验证；当前没有部署。
+本仓库只保存以上公开资料的链接和技术要点，不把外部资料中的用户资料、长期凭据或设备验证码写入文档。设备验证码会在一次 GitHub Actions 日志中即时显示，约 5 分钟有效；由于仓库公开，该日志对公众可见。线上行为以正式部署环境的实际验证为准。

@@ -58,6 +58,8 @@ pnpm dev
 
 本地 MCP 地址为 `http://localhost:8787/mcp`，健康检查为 `http://localhost:8787/health`；运行 `pnpm docs:dev` 可启动 VitePress。生产部署由 GitHub Actions 手动触发：选择 `main` 分支并明确选择 `deploy`。
 
+部署工作流会通过 Wrangler OAuth 设备登录显示授权链接和短码，不需要配置 Cloudflare API Token Secret。短码约 5 分钟有效；本仓库公开，Actions 日志中的授权信息对公众可见，因此请只在准备好立即登录并批准时触发。详细步骤见[部署说明](docs/DEPLOYMENT.md)。
+
 ### 安全与使用边界
 
 服务只请求 `https://www.duolingo.com/2017-06-30/users?username=...`。Duolingo 未承诺此接口的稳定性。每批数量限制不等于全局速率限制；公开使用时应监控请求，并按需要配置 Cloudflare 边缘限速。请勿用于大规模抓取、用户画像、骚扰或跟踪。
@@ -106,6 +108,8 @@ pnpm dev
 ```
 
 The local MCP endpoint is `http://localhost:8787/mcp`; its health endpoint is `http://localhost:8787/health`. Run `pnpm docs:dev` to start VitePress. Production deployment is a manual GitHub Actions workflow: select the `main` branch and explicitly choose `deploy`.
+
+The workflow uses Wrangler OAuth device login and prints an authorization link and short code; no Cloudflare API Token secret is required. The code expires in about five minutes. This repository is public, so the authorization details in Actions logs are publicly visible; trigger the workflow only when ready to sign in and approve immediately. See the [deployment guide](docs/DEPLOYMENT.md) for details.
 
 ### Security and usage
 

@@ -1,6 +1,6 @@
 # GitHub Actions 手动部署到 Cloudflare Workers
 
-本仓库只提供部署配置。当前不会调用 Cloudflare、创建 Worker、改动 DNS 或触发 GitHub Actions。仓库公开和任何线上部署均需尹嘉骐先审阅代码、工作流、权限与发布内容并明确批准。
+本工作流只允许所有者手动启动，并要求明确选择 `deploy`。部署不使用长期 Cloudflare API Token：Wrangler 会在 GitHub Actions 作业中执行 OAuth 设备授权，等待账户所有者批准后才继续部署。
 
 ## 两个部署目标
 
@@ -11,11 +11,13 @@
 
 文档站先用 `pnpm docs:build` 输出到 `docs/.vitepress/dist`，然后作为 Cloudflare Worker Static Assets 发布。两个 Worker 均关闭 `workers.dev` 入口，以免产生额外公网地址。
 
-## Cloudflare 域名前置条件
+## Cloudflare 账户与域名前置条件
+
+两份 Wrangler 配置都固定到 Account ID `92cc45745a6fd7dbbb4b0ce8b216fc17`。Account ID 是公开标识，不是密码或 API Token；登录时应使用有权管理该账户及目标 zone 的 Cloudflare 账号。
 
 Cloudflare Custom Domain 要求：
 
-1. 目标域名所在的 DNS zone 在目标 Cloudflare 账户中处于 **Active** 状态，并且账户有权管理该 zone。
+1. 目标域名所在的 DNS zone 在该 Cloudflare 账户中处于 **Active** 状态，并且账户有权管理该 zone。
 2. `mcp.duoinfo.boomdee.dpdns.org` 和 `docs.duoinfo.boomdee.dpdns.org` 没有与 Worker 冲突的现有 DNS 记录（尤其是已有 CNAME）。
 3. DNS/证书配置由 Cloudflare Custom Domains/Wrangler 管理；部署后应等待证书就绪并验证两个 hostname。
 
@@ -28,39 +30,29 @@ Cloudflare 会为 Worker 自定义域名创建 DNS 记录并签发证书。若�
 - 只响应 `workflow_dispatch`，不会因 push、pull request 或定时任务自动部署。
 - 仅 `main` 分支可以部署。
 - 手动运行时必须把 `confirm_deployment` 设为 `deploy`；默认选择 `skip`，该任务会被跳过。
-- 部署前执行依赖安装、TypeScript 检查、单元测试和 VitePress 构建。
-- 通过 Wrangler 依次部署文档 Worker 和 MCP Worker。
+- 部署前执行锁定依赖安装、TypeScript 检查、单元测试和 VitePress 构建。
+- 检查通过后，Wrangler 会先进行设备授权；授权完成后依次部署文档 Worker 和 MCP Worker。
 
-运行 workflow 会实际更改线上服务与域名路由。不要在代码审阅阶段试跑。
+## Wrangler 设备登录与公开日志风险
 
-## Cloudflare API Token
+工作流使用 `pnpm exec wrangler login --device --browser=false`，即 OAuth 2.0 Device Authorization Grant（Wrangler 4.119.0 或更高版本支持）。不需要在 GitHub Actions 中配置 `CLOUDFLARE_API_TOKEN` 或 `CLOUDFLARE_ACCOUNT_ID` Secret：Account ID 已在 Wrangler 配置中，登录令牌只保存在当前 GitHub-hosted runner 的临时 Wrangler 本地配置中，不会写入仓库、Secret、缓存或构建产物。
 
-在 Cloudflare Dashboard 创建一个专用、可撤销、限制到目标账户的 API Token。部署需要允许 Wrangler 在该账户发布 Workers；绑定 Custom Domains 时可能还需要 Cloudflare 当前规定的域名/zone 相关权限。Cloudflare 的权限清单可能变化，创建 Token 前先核对 Dashboard 对当前 Workers Deploy 与 Custom Domains 的最小权限要求，仅选择目标账户和必要权限，不要用全局 API Key或开放到所有账户。
+由于本仓库是公开仓库，Actions 运行日志中的设备授权网址和短验证码对公众可见。Wrangler 显示验证码后，打开日志中的授权链接，在 Cloudflare 页面输入验证码，并用拥有上述 Account ID 与目标 zone 权限的账号批准。请只在准备好立即完成授权时启动工作流，并确认是在预期的 Cloudflare 账号中批准。验证码约 5 分钟后过期；若过期，重新运行工作流并使用最新一次运行日志中的新验证码，不要重复使用旧码。
 
-如果 Wrangler 在部署时报告缺少权限，应先核实具体 API 操作及所需作用域，再由账户所有者决定是否增加最小权限；不要自动扩大 Token 范围。自定义域名仍要求目标 zone 在该 Cloudflare 账户内 Active，并由账户所有者管理。
+官方说明：[Log in to Wrangler without a local callback server](https://developers.cloudflare.com/changelog/post/2026-08-04-wrangler-login-device-flow/)。
 
-不要把 Token 写进仓库文件或 workflow。私有仓库中的凭据同样必须按 Secret 保护。
-
-## GitHub Secrets
-
-在仓库 **Settings → Secrets and variables → Actions → New repository secret** 添加：
-
-| Secret 名 | 用途 |
-| --- | --- |
-| `CLOUDFLARE_API_TOKEN` | 上一步创建的专用 Workers 部署 Token |
-| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare Dashboard 中目标账户的 Account ID |
-
-## 手动触发
+## 手动触发与验证
 
 在仓库 **Actions → Deploy to Cloudflare Workers → Run workflow**：
 
 1. 选择 `main` 分支。
 2. 在 `confirm_deployment` 中明确选择 `deploy`；`skip` 是默认值。
-3. 确认所有者已批准发布、两个域名的 zone/记录前置条件已核实、Secrets 无误后，再点击 **Run workflow**。
-4. 检查 `Install`, `Check`, `Build VitePress`, `Deploy documentation`, `Deploy MCP` 步骤。
-5. 部署完成后检查 `https://mcp.duoinfo.boomdee.dpdns.org/health`，再用 MCP Inspector 连接 `https://mcp.duoinfo.boomdee.dpdns.org/mcp`；打开 `https://docs.duoinfo.boomdee.dpdns.org/` 确认文档导航和页面。
+3. 确认所有者已批准发布、目标 zone/记录前置条件已核实，并准备好立即完成 Cloudflare 设备授权后，点击 **Run workflow**。
+4. 打开本次运行日志，在 `Log in to Cloudflare with a device code` 步骤按提示打开链接、输入短码并批准登录。工作流会等待授权；若验证码过期，重新运行以生成新码。
+5. 检查 `Install locked dependencies`、`Run type checks and tests`、`Build VitePress documentation`、`Deploy documentation Worker` 和 `Deploy MCP Worker` 步骤。
+6. 部署完成后检查 `https://mcp.duoinfo.boomdee.dpdns.org/health`，再用 MCP Inspector 连接 `https://mcp.duoinfo.boomdee.dpdns.org/mcp`；打开 `https://docs.duoinfo.boomdee.dpdns.org/` 确认文档导航和页面。
 
-工作流中的确认选项不能代替尹嘉骐对公开仓库和生产部署的最终批准。
+工作流中的确认选项不能代替项目所有者对公开仓库和生产部署的最终批准。
 
 ## 发布后的访问控制
 
@@ -68,4 +60,4 @@ Cloudflare 会为 Worker 自定义域名创建 DNS 记录并签发证书。若�
 
 ## 回滚
 
-部署会创建新的 Worker 版本。出现异常时，在 Cloudflare Dashboard 对应 Worker 回滚到上一个已知版本，再检查健康状态、MCP 工具与文档站。不要以删除 DNS 或扩大 Token 权限作为排错捷径。
+部署会创建新的 Worker 版本。出现异常时，在 Cloudflare Dashboard 对应 Worker 回滚到上一个已知版本，再检查健康状态、MCP 工具与文档站。不要以删除 DNS 或改变登录范围作为排错捷径。

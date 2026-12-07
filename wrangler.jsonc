@@ -1,6 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "duolingo-userinfo-reader-mcp",
+  "account_id": "92cc45745a6fd7dbbb4b0ce8b216fc17",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-06",
   "workers_dev": false,
