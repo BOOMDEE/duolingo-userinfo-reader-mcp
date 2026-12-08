@@ -3,7 +3,11 @@ import {
   DUOLINGO_USERINFO_ENDPOINT,
   lookupPublicProfile,
   lookupPublicProfiles,
-  MAX_BATCH_SIZE,
+  MAX_BATCH_CONCURRENCY,
+  MAX_BATCH_RESPONSE_BYTES,
+  MAX_RESPONSE_BYTES,
+  MAX_BATCH_DURATION_MS,
+  REQUEST_TIMEOUT_MS,
   normalizeUsername,
   sanitizePublicProfile,
 } from "../src/duolingo-api";
@@ -174,10 +178,39 @@ describe("lookupPublicProfile", () => {
     expect(result.error?.code).toBe("rate_limited");
     expect(JSON.stringify(result)).not.toContain("private upstream detail");
   });
+
+  it("rejects an upstream JSON response above the per-user byte limit", async () => {
+    const body = JSON.stringify({ users: [], padding: "x".repeat(MAX_RESPONSE_BYTES) });
+    const fetchMock = vi.fn(async () => new Response(body, {
+      headers: { "content-type": "application/json" },
+    })) as unknown as typeof fetch;
+    const result = await lookupPublicProfile("learner_1", fetchMock);
+    expect(result.status).toBe("error");
+    expect(result.error?.code).toBe("response_too_large");
+    expect(result.rawData).toBeNull();
+  });
+
+  it("applies a per-request timeout and returns a safe error", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchMock = vi.fn((_input: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+        }),
+      ) as unknown as typeof fetch;
+      const pending = lookupPublicProfile("learner_1", fetchMock);
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+      const result = await pending;
+      expect(result.status).toBe("error");
+      expect(result.error?.code).toBe("timeout");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("lookupPublicProfiles", () => {
-  it("preserves input order and rejects repeated usernames", async () => {
+  it("preserves input order, rawData, and rejects repeated usernames", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const username = new URL(String(input)).searchParams.get("username") ?? "";
       return jsonResponse({ users: [{ username, totalXp: 1 }] });
@@ -191,26 +224,73 @@ describe("lookupPublicProfiles", () => {
     await expect(lookupPublicProfiles(["One", "one"], fetchMock)).rejects.toThrow(/Duplicate/);
   });
 
-  it("caps concurrent upstream requests at three", async () => {
+  it("allows more than ten explicitly supplied users without a fixed count cap", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const username = new URL(String(input)).searchParams.get("username") ?? "";
+      return jsonResponse({ users: [{ username, totalXp: 1 }] });
+    }) as unknown as typeof fetch;
+    const usernames = Array.from({ length: 12 }, (_, index) => `user_${index}`);
+    const results = await lookupPublicProfiles(usernames, fetchMock);
+    expect(results).toHaveLength(12);
+    expect(results.every((result) => result.status === "ok" && result.rawData !== null)).toBe(true);
+    expect(results.map((result) => result.username)).toEqual(usernames);
+  });
+
+  it("caps concurrent upstream requests at three while processing a batch above ten users", async () => {
     let active = 0;
     let peak = 0;
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       active += 1;
       peak = Math.max(peak, active);
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await new Promise((resolve) => setTimeout(resolve, 2));
       active -= 1;
       const username = new URL(String(input)).searchParams.get("username") ?? "";
       return jsonResponse({ users: [{ username, totalXp: 1 }] });
     }) as unknown as typeof fetch;
-    const usernames = Array.from({ length: MAX_BATCH_SIZE }, (_, index) => `user_${index}`);
+    const usernames = Array.from({ length: 12 }, (_, index) => `user_${index}`);
     const results = await lookupPublicProfiles(usernames, fetchMock);
-    expect(results).toHaveLength(MAX_BATCH_SIZE);
-    expect(peak).toBeLessThanOrEqual(3);
-    expect(peak).toBe(3);
+    expect(results).toHaveLength(12);
+    expect(peak).toBeLessThanOrEqual(MAX_BATCH_CONCURRENCY);
+    expect(peak).toBe(MAX_BATCH_CONCURRENCY);
   });
 
-  it("enforces the batch size limit", async () => {
-    const usernames = Array.from({ length: MAX_BATCH_SIZE + 1 }, (_, index) => `user_${index}`);
-    await expect(lookupPublicProfiles(usernames)).rejects.toThrow(/between 1 and/);
+  it("stops launching upstream requests after the aggregate response budget is exhausted", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const username = new URL(String(input)).searchParams.get("username") ?? "";
+      return jsonResponse({ users: [{ username, padding: "x".repeat(1_000_000) }] });
+    }) as unknown as typeof fetch;
+    const usernames = Array.from({ length: 12 }, (_, index) => `user_${index}`);
+    const results = await lookupPublicProfiles(usernames, fetchMock);
+    expect(results).toHaveLength(12);
+    expect(results.some((result) => result.error?.code === "batch_response_limit")).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(8);
+    expect(MAX_BATCH_RESPONSE_BYTES).toBe(8 * 1024 * 1024);
+  });
+
+  it("returns batch-timeout errors for work not started before the deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      const initialTime = Date.now();
+      let callCount = 0;
+      let releaseRequests!: () => void;
+      const requestsStarted = new Promise<void>((resolve) => {
+        releaseRequests = resolve;
+      });
+      const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+        callCount += 1;
+        if (callCount === MAX_BATCH_CONCURRENCY) {
+          vi.setSystemTime(initialTime + MAX_BATCH_DURATION_MS + 1);
+          releaseRequests();
+        }
+        await requestsStarted;
+        const username = new URL(String(input)).searchParams.get("username") ?? "";
+        return jsonResponse({ users: [{ username }] });
+      }) as unknown as typeof fetch;
+      const results = await lookupPublicProfiles(["first", "second", "third", "fourth"], fetchMock);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(results.slice(3).every((result) => result.error?.code === "batch_timeout")).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

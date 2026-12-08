@@ -13,6 +13,21 @@
 - **Cloudflare：Workers Static Assets** — <https://developers.cloudflare.com/workers/static-assets/>。说明 Wrangler `assets.directory` 如何把静态目录部署到 Workers。VitePress 输出目录为 `docs/.vitepress/dist`。
 - **Cloudflare：Custom Domains** — <https://developers.cloudflare.com/workers/configuration/routing/custom-domains/>。说明自定义域名需要 Cloudflare 中 Active 的 zone，Wrangler 可用 `routes` 的 `custom_domain` 配置；Cloudflare 会处理 DNS 与证书，主机名不能有冲突 CNAME，目标 zone 必须由账户控制。
 - **Cloudflare：Wrangler 设备授权登录** — <https://developers.cloudflare.com/changelog/post/2026-08-04-wrangler-login-device-flow/>。说明 `wrangler login --device`、`--browser=false`、设备码与授权链接，以及约 5 分钟的批准时限。
+- **Cloudflare：Environment variables** — <https://developers.cloudflare.com/workers/configuration/environment-variables/>。说明在 Dashboard 的 Workers & Pages → Worker → Settings → Variables and Secrets 添加环境变量；配额设置使用非敏感的 Text variables `RATE_LIMIT_PER_HOUR` 和 `RATE_LIMIT_PER_UTC_DAY`。
+- **Cloudflare：Wrangler configuration** — <https://developers.cloudflare.com/workers/wrangler/configuration/>。说明 Dashboard 环境变量默认会在下一次 Wrangler 部署时被配置文件覆盖；顶层 `keep_vars: true` 可保留 Dashboard 设置。本项目用此选项支持部署者在 Dashboard 单独调节配额。
+
+## OAuth 与 GitHub 身份认证
+
+- **MCP Authorization — 2026-07-28** — <https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization>。定义 MCP OAuth 授权、受保护资源发现、授权服务器发现及 scope challenge 的协议流程。
+- **MCP Authorization Server Discovery — 2026-07-28** — <https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/authorization-server-discovery>。MCP 服务器必须通过 401 的 `WWW-Authenticate: ... resource_metadata=...` 或 RFC 9728 well-known URI 提供受保护资源 metadata；客户端按资源路径依次回退检查路径专用 URI 与根 URI。
+- **RFC 9728：OAuth 2.0 Protected Resource Metadata** — <https://www.rfc-editor.org/rfc/rfc9728.html>。当资源 URI 为 `https://host/mcp` 时，路径专用 metadata URI 为 `https://host/.well-known/oauth-protected-resource/mcp`；metadata 中的 `resource` 必须与资源 URI 完全一致。
+- **Cloudflare：OAuth for MCP servers** — <https://developers.cloudflare.com/agents/model-context-protocol/protocol/authorization/>。说明 Cloudflare Workers 上 MCP OAuth Provider 的授权服务器与受保护资源配置。
+- **Cloudflare Workers OAuth Provider：Signing in through another provider** — <https://github.com/cloudflare/workers-oauth-provider/blob/main/docs/upstream-sign-in.md>。说明按客户端征求同意、上游 OAuth state、浏览器绑定、PKCE 和回调事务处理。
+- **GitHub：Authorizing OAuth Apps** — <https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps>。说明 OAuth App 授权码流程，`state` 强烈建议使用；GitHub 支持 `code_challenge` / `code_verifier`，仅支持 PKCE `S256`。
+- **GitHub REST API：Get the authenticated user** — <https://docs.github.com/en/rest/users/users#get-the-authenticated-user>。说明通过 GitHub access token 读取当前账号身份；本项目只读取数字用户 ID，并立即丢弃 token。
+- **GitHub REST API：API Versions** — <https://docs.github.com/en/rest/about-the-rest-api/api-versions>。官方支持版本表包含 `2026-03-10`，可作为身份验证 `/user` 请求的 `X-GitHub-Api-Version`。
+- **GitHub：Creating a custom badge for your OAuth app** — <https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-a-custom-badge-for-your-oauth-app>。OAuth App 图标支持 PNG、JPG 或 GIF，文件须小于 1 MiB；GitHub 建议至少 200 × 200 px。官方流程允许在 Developer settings → OAuth apps 修改 Application logo 和 badge 背景。
+- **GitHub：Creating an OAuth app** — <https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app>。说明 OAuth App 注册字段及 callback URL 的配置位置。
 
 ## 项目对来源的处理
 

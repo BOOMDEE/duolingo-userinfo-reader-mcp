@@ -10,6 +10,7 @@ export default defineConfig({
     nav: [
       { text: "总览", link: "/" },
       { text: "工具 API", link: "/API" },
+      { text: "OAuth 认证", link: "/AUTHENTICATION" },
       { text: "数据字段", link: "/DATA-FIELDS" },
       { text: "安全边界", link: "/SECURITY" },
       { text: "部署", link: "/DEPLOYMENT" },
@@ -20,6 +21,7 @@ export default defineConfig({
         items: [
           { text: "项目总览", link: "/" },
           { text: "MCP API 与工具", link: "/API" },
+          { text: "OAuth 身份认证", link: "/AUTHENTICATION" },
           { text: "数据字段与过滤规则", link: "/DATA-FIELDS" },
           { text: "参考资料与来源", link: "/REFERENCES" },
         ],

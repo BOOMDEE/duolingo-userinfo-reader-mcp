@@ -23,6 +23,18 @@ Cloudflare Custom Domain 要求：
 
 Cloudflare 会为 Worker 自定义域名创建 DNS 记录并签发证书。若域名并不属于该账户的有效 zone、已有冲突 CNAME，或 zone 未激活，部署可能失败。不要在确认 zone 所有权之前删除现有 DNS 记录；先检查现状并由域名所有者决定如何迁移。
 
+## GitHub OAuth 与 KV 前置配置
+
+新版 MCP Worker 在 `/mcp` 强制 OAuth 身份认证；上线前先按[双语认证说明](AUTHENTICATION.md)准备下列配置：
+
+1. 创建 GitHub OAuth App，将 Authorization callback URL 精确设为 `https://mcp.duoinfo.boomdee.dpdns.org/oauth/github/callback`。服务不请求 GitHub scopes，不要使用 PAT。
+2. 在本部署账户创建 KV namespace，并把其真实 ID 写入 `wrangler.jsonc` 的 `OAUTH_KV` binding，替换 `REPLACE_WITH_OAUTH_KV_NAMESPACE_ID`。
+3. 用 Wrangler 为 `duolingo-userinfo-reader-mcp` Worker 设置 `GITHUB_CLIENT_ID` 和 `GITHUB_CLIENT_SECRET` 两个 Worker secrets；不要将 secret 写入仓库、Wrangler `vars` 或 Actions 日志。
+4. 可选：在 Cloudflare Dashboard 的 **Workers & Pages → Overview → `duolingo-userinfo-reader-mcp` → Settings → Variables and Secrets → Add variable** 中，选择 **Text** 并配置 `RATE_LIMIT_PER_HOUR`（默认 `200`）和/或 `RATE_LIMIT_PER_UTC_DAY`（默认 `400`）。值需为 1–1,000,000 的正整数；未设置或非法值分别回退到代码默认值。保存后在 Dashboard 部署新版本。`wrangler.jsonc` 设置 `keep_vars: true`，让后续 Wrangler/GitHub Actions 部署保留 Dashboard 环境变量。详情见[双语认证说明](AUTHENTICATION.md)。
+5. 生产发布工作流会在部署任一 Worker 前，核对 `global_fetch_strictly_public` 标记、KV ID 格式、该 namespace 是否存在于当前 Cloudflare 账户、`ACCOUNT_QUOTA` SQLite Durable Object binding/migration，以及 MCP Worker 上两个 secret 名称是否存在。它只读取 secret 名称，不读取或输出值；缺配置时会停止，不会先部署文档站。可配置的配额变量不在仓库中预置，缺省时由代码启用 `200/400` 默认值。
+
+GitHub OAuth Client ID/Client Secret 和 Cloudflare KV namespace ID 尚未写入仓库配置；项目所有者需要在批准生产发布前完成上述配置。GitHub OAuth callback 必须与上面的 URL 完全一致。
+
 ## 工作流保护
 
 文件：`.github/workflows/deploy.yml`
@@ -30,8 +42,9 @@ Cloudflare 会为 Worker 自定义域名创建 DNS 记录并签发证书。若�
 - 只响应 `workflow_dispatch`，不会因 push、pull request 或定时任务自动部署。
 - 仅 `main` 分支可以部署。
 - 手动运行时必须把 `confirm_deployment` 设为 `deploy`；默认选择 `skip`，该任务会被跳过。
-- 部署前执行锁定依赖安装、TypeScript 检查、单元测试和 VitePress 构建。
-- 检查通过后，Wrangler 会先进行设备授权；授权完成后依次部署文档 Worker 和 MCP Worker。
+- 部署前执行锁定依赖安装、TypeScript 检查、单元测试、VitePress 构建，以及 OAuth KV、账户配额 Durable Object/migration 的静态配置检查。
+- Wrangler 设备授权后，先核对远程 KV namespace 与 MCP Worker secrets；任何 OAuth 前置配置缺失都会在部署文档 Worker 或 MCP Worker 前终止。
+- 全部预检通过后，才依次部署文档 Worker 和 MCP Worker。
 
 ## Wrangler 设备登录与公开日志风险
 
@@ -56,8 +69,8 @@ Cloudflare 会为 Worker 自定义域名创建 DNS 记录并签发证书。若�
 
 ## 发布后的访问控制
 
-两个 hostname 都是公开互联网入口，除非额外配置 Cloudflare Access。每批最多 10 个用户名只限制单次调用，不能阻止他人分批枚举；公开前应决定是否添加认证或边缘速率限制。CORS 不是认证。
+两个 hostname 都是公开互联网入口，但 `/mcp` 需要 GitHub OAuth，且每个 GitHub 账户默认最多每小时 200 次、每 UTC 日 400 次；部署者可以在 Worker Dashboard 中修改。批量工具没有固定的每批用户名数上限，但仍受请求体、并发、超时和响应预算限制。账户配额不能替代 Duolingo 上游限流或滥用监控；CORS 不是认证。
 
 ## 回滚
 
-部署会创建新的 Worker 版本。出现异常时，在 Cloudflare Dashboard 对应 Worker 回滚到上一个已知版本，再检查健康状态、MCP 工具与文档站。不要以删除 DNS 或改变登录范围作为排错捷径。
+部署会创建新的 Worker 版本。出现异常时，在 Cloudflare Dashboard 对应 Worker 回滚到上一个已知版本，再检查健康状态、MCP OAuth discovery、GitHub 登录、MCP 工具与文档站。不要以删除 DNS 或改变登录范围作为排错捷径。

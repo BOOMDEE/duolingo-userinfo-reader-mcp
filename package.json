@@ -21,6 +21,7 @@
     "docs:preview": "vitepress preview docs"
   },
   "dependencies": {
+    "@cloudflare/workers-oauth-provider": "1.4.0",
     "@modelcontextprotocol/server": "2.4.0",
     "agents": "0.35.0",
     "zod": "4.6.7"

@@ -49,8 +49,71 @@ jobs:
       - name: Build VitePress documentation
         run: pnpm docs:build
 
+      - name: Validate OAuth and account quota bindings
+        run: |
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const config = JSON.parse(fs.readFileSync('wrangler.jsonc', 'utf8'));
+          const binding = config.kv_namespaces?.find((item) => item.binding === 'OAUTH_KV');
+          if (!binding || !/^[a-f0-9]{32}$/i.test(binding.id)) {
+            console.error('Configure OAUTH_KV in wrangler.jsonc with the 32-character ID of the production KV namespace.');
+            process.exit(1);
+          }
+          if (!config.compatibility_flags?.includes('global_fetch_strictly_public')) {
+            console.error('Enable global_fetch_strictly_public for Client ID Metadata Document validation.');
+            process.exit(1);
+          }
+          const quotaBinding = config.durable_objects?.bindings?.find((item) =>
+            item.name === 'ACCOUNT_QUOTA' && item.class_name === 'AccountQuotaDurableObject');
+          const quotaMigration = config.migrations?.some((migration) =>
+            migration.new_sqlite_classes?.includes('AccountQuotaDurableObject'));
+          if (!quotaBinding || !quotaMigration) {
+            console.error('Configure the ACCOUNT_QUOTA Durable Object binding and SQLite migration before deployment.');
+            process.exit(1);
+          }
+          console.log('OAuth KV and shared account quota bindings are structurally valid.');
+          NODE
+
       - name: Log in to Cloudflare with a device code
         run: pnpm exec wrangler login --device --browser=false
+
+      - name: Verify production OAuth KV namespace and Worker secrets
+        shell: bash
+        run: |
+          kv_id="$(node -e "const c=JSON.parse(require('node:fs').readFileSync('wrangler.jsonc','utf8')); process.stdout.write(c.kv_namespaces.find(x=>x.binding==='OAUTH_KV').id)")"
+          namespace_json="$(pnpm exec wrangler kv namespace list --config wrangler.jsonc)"
+          printf '%s' "$namespace_json" | KV_NAMESPACE_ID="$kv_id" node -e '
+            let input = "";
+            process.stdin.setEncoding("utf8");
+            process.stdin.on("data", (chunk) => input += chunk);
+            process.stdin.on("end", () => {
+              let namespaces;
+              try { namespaces = JSON.parse(input); } catch { console.error("Could not verify the OAUTH_KV namespace list."); process.exit(1); }
+              if (!Array.isArray(namespaces) || !namespaces.some((item) => item.id === process.env.KV_NAMESPACE_ID)) {
+                console.error("The configured OAUTH_KV namespace does not exist in the authenticated Cloudflare account.");
+                process.exit(1);
+              }
+              console.log("The OAUTH_KV namespace exists in the authenticated account.");
+            });
+          '
+
+          secret_json="$(pnpm exec wrangler secret list --config wrangler.jsonc --format json)"
+          printf '%s' "$secret_json" | node -e '
+            let input = "";
+            process.stdin.setEncoding("utf8");
+            process.stdin.on("data", (chunk) => input += chunk);
+            process.stdin.on("end", () => {
+              let secrets;
+              try { secrets = JSON.parse(input); } catch { console.error("Could not verify the MCP Worker secret names."); process.exit(1); }
+              const names = new Set(Array.isArray(secrets) ? secrets.map((item) => item.name) : []);
+              const missing = ["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"].filter((name) => !names.has(name));
+              if (missing.length) {
+                console.error(`Configure the missing Cloudflare Worker secrets before deployment: ${missing.join(", ")}.`);
+                process.exit(1);
+              }
+              console.log("Required GitHub OAuth Worker secret names are present; secret values are not read or printed.");
+            });
+          '
 
       - name: Deploy documentation Worker
         run: pnpm exec wrangler deploy --config wrangler.docs.jsonc

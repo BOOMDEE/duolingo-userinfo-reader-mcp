@@ -4,12 +4,17 @@ import { z } from "zod";
 import {
   lookupPublicProfile,
   lookupPublicProfiles,
-  MAX_BATCH_SIZE,
+  MAX_BATCH_DURATION_MS,
+  MAX_BATCH_RESPONSE_BYTES,
+  MAX_BATCH_CONCURRENCY,
+  REQUEST_TIMEOUT_MS,
   type PublicProfile,
   type UserLookupResult,
 } from "./duolingo-api";
+import { createOAuthProvider } from "./oauth-provider";
+import type { OAuthEnv } from "./oauth-types";
 
-interface Env {}
+export { AccountQuotaDurableObject } from "./account-quota";
 
 const USERNAME_PATTERN = /^[\p{L}\p{N}_.-]+$/u;
 const usernameSchema = z
@@ -25,7 +30,6 @@ const usernameSchema = z
 const usernameListSchema = z
   .array(usernameSchema)
   .min(1, "Provide at least one username.")
-  .max(MAX_BATCH_SIZE, `A batch may contain at most ${MAX_BATCH_SIZE} usernames.`)
   .refine(
     (usernames) =>
       new Set(usernames.map((username) => username.toLowerCase())).size ===
@@ -196,7 +200,7 @@ export function createServer() {
     {
       title: "Get multiple Duolingo public profiles",
       description:
-        `Read up to ${MAX_BATCH_SIZE} explicitly supplied usernames. Each result is independent, in input order, and includes an allowlisted profile plus rawData with that query's complete parsed upstream JSON response (up to 1 MiB), which may contain sensitive or internal fields; email lookup and username enumeration are not supported.`,
+        `Read any number of explicitly supplied usernames; there is no fixed per-batch user-count ceiling. Results preserve input order. Each batch is bounded by a 64 KiB MCP request body, a ${MAX_BATCH_DURATION_MS / 1_000}-second total time limit, a ${MAX_BATCH_RESPONSE_BYTES / 1_048_576} MiB aggregate upstream-response budget, at most ${MAX_BATCH_CONCURRENCY} concurrent upstream requests, and ${REQUEST_TIMEOUT_MS / 1_000} seconds per username. Each successful result includes an allowlisted profile plus rawData with that query's complete parsed upstream JSON response (up to 1 MiB per username), which may contain sensitive or internal fields; email lookup and username enumeration are not supported.`,
       inputSchema: z.object({ usernames: usernameListSchema }),
       outputSchema: batchOutputSchema,
     },
@@ -212,7 +216,7 @@ export function createServer() {
     {
       title: "Compare Duolingo public profile metrics",
       description:
-        `Compare public XP, streak, current course, and course count for 2 to ${MAX_BATCH_SIZE} explicitly supplied usernames. Rankings include ties as stable sorted positions; no extra data is stored.`,
+        `Compare public XP, streak, current course, and course count for two or more explicitly supplied usernames; there is no fixed per-batch user-count ceiling. The same 64 KiB request-body, ${MAX_BATCH_DURATION_MS / 1_000}-second batch-time, ${MAX_BATCH_RESPONSE_BYTES / 1_048_576} MiB aggregate-response, ${MAX_BATCH_CONCURRENCY}-concurrent-request, and ${REQUEST_TIMEOUT_MS / 1_000}-second per-user limits apply. Rankings include ties as stable sorted positions; no extra data is stored.`,
       inputSchema: z.object({
         usernames: usernameListSchema.min(2, "Provide at least two usernames to compare."),
       }),
@@ -357,23 +361,10 @@ const mcpHandler = createMcpHandler(createServer, {
   route: "/mcp",
 });
 
-const SERVICE_NAME = "Duolingo Userinfo Reader MCP";
-
-export default {
-  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    const url = new URL(request.url);
-    if (url.pathname === "/health" && request.method === "GET") {
-      return Response.json(
-        { status: "ok", service: SERVICE_NAME, mcpEndpoint: "/mcp" },
-        { headers: { "Cache-Control": "no-store" } },
-      );
-    }
-    if (url.pathname !== "/mcp") {
-      return Response.json(
-        { error: "Not found", mcpEndpoint: "/mcp", healthEndpoint: "/health" },
-        { status: 404, headers: { "Cache-Control": "no-store" } },
-      );
-    }
+const protectedMcpHandler = {
+  fetch(request: Request, env: OAuthEnv, ctx: ExecutionContext) {
     return mcpHandler(request, env, ctx);
   },
-} satisfies ExportedHandler<Env>;
+};
+
+export default createOAuthProvider(protectedMcpHandler);

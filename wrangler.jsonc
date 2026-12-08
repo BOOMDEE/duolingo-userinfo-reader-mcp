@@ -4,10 +4,32 @@
   "account_id": "92cc45745a6fd7dbbb4b0ce8b216fc17",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-06",
+  "compatibility_flags": ["global_fetch_strictly_public"],
   "workers_dev": false,
+  "keep_vars": true,
   "observability": {
     "enabled": true
   },
+  "kv_namespaces": [
+    {
+      "binding": "OAUTH_KV",
+      "id": "REPLACE_WITH_OAUTH_KV_NAMESPACE_ID"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "ACCOUNT_QUOTA",
+        "class_name": "AccountQuotaDurableObject"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["AccountQuotaDurableObject"]
+    }
+  ],
   "routes": [
     {
       "pattern": "mcp.duoinfo.boomdee.dpdns.org",
