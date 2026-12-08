@@ -36,11 +36,24 @@
     "streak": 12,
     "totalXp": 3456,
     "courses": []
+  },
+  "rawData": {
+    "users": [
+      {
+        "id": 123456,
+        "username": "Duolingo",
+        "name": "显示名称",
+        "streak": 12,
+        "totalXp": 3456,
+        "email": "可能存在的字段",
+        "其他上游字段": "原样保留"
+      }
+    ]
   }
 }
 ```
 
-上面仅为结构示意；实际字段取决于接口响应且不会合成缺失值。`profile` 始终只含 `DATA-FIELDS.md` 白名单字段。
+上面仅为结构示意；实际字段取决于接口响应且不会合成缺失值。`profile` 仍只含 `DATA-FIELDS.md` 白名单字段；`rawData` 是整份可解析上游 JSON 响应，不做字段过滤或脱敏，可能包含邮箱、电话及内部/非公开字段。详情见 [`DATA-FIELDS.md`](DATA-FIELDS.md) 与 [`SECURITY.md`](SECURITY.md)。
 
 ### `get_users_info`
 
@@ -50,7 +63,7 @@
 {"usernames":["learner_one","learner_two"]}
 ```
 
-输出中 `results` 与输入顺序一致；每项有 `status`：`ok`、`not_found` 或 `error`。汇总 `counts` 分别统计 `found`、`notFound` 和 `errors`。一个用户失败不会丢弃同批其他结果。
+输出中 `results` 与输入顺序一致；每项有 `status`：`ok`、`not_found` 或 `error`，并有该用户名查询对应的 `rawData`（无可用 JSON 响应时为 `null`）。汇总 `counts` 分别统计 `found`、`notFound` 和 `errors`。一个用户失败不会丢弃同批其他结果；批量结果中的原始数据也可能包含敏感或内部字段。
 
 ### `compare_users`
 
@@ -80,4 +93,4 @@
 - `not_found`：上游没有返回该用户名。
 - `error`：请求超时、网络失败、上游限流/错误、非 JSON 或响应结构异常。
 
-错误对象包含 `code` 和简洁 `message`，不会把上游原始响应体传回客户端。批量结果按项目报告错误；单用户工具在请求发生错误时会设置 MCP `isError`。
+`rawData` 保存 2xx JSON 响应的完整解析结果，包括顶层响应结构与未匹配字段；它是 JSON 数据结构而非字节级原文，不含 HTTP headers，单次响应上限为 1 MiB。404、其他非 2xx、非 JSON、无效 JSON、超时或网络错误时 `rawData` 为 `null`。错误对象包含 `code` 和简洁 `message`，不会把非 2xx 错误响应体传回客户端。批量结果按项目报告错误；单用户工具在请求发生错误时会设置 MCP `isError`。

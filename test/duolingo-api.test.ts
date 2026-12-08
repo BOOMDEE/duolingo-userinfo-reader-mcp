@@ -121,27 +121,31 @@ describe("sanitizePublicProfile", () => {
 });
 
 describe("lookupPublicProfile", () => {
-  it("uses only the fixed Duolingo username endpoint and returns filtered JSON", async () => {
+  it("uses only the fixed endpoint and returns both a filtered profile and complete raw JSON", async () => {
     const invalidFetch = vi.fn() as unknown as typeof fetch;
     const invalidResult = await lookupPublicProfile("learner name", invalidFetch);
     expect(invalidResult.status).toBe("error");
     expect(invalidResult.error?.code).toBe("invalid_username");
     expect(invalidFetch).not.toHaveBeenCalled();
 
+    const upstreamPayload = {
+      responseVersion: "v2",
+      users: [
+        {
+          username: "learner_1",
+          totalXp: 123,
+          email: "should-not-leak@example.com",
+          phone: "+1-555-0100",
+          profileCountry: "JP",
+          internalFlag: "preserved only in rawData",
+        },
+      ],
+    };
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = new URL(String(input));
       expect(url.origin + url.pathname).toBe(DUOLINGO_USERINFO_ENDPOINT);
       expect(url.searchParams.get("username")).toBe("learner_1");
-      return jsonResponse({
-        users: [
-          {
-            username: "learner_1",
-            totalXp: 123,
-            email: "should-not-leak@example.com",
-            profileCountry: "JP",
-          },
-        ],
-      });
+      return jsonResponse(upstreamPayload);
     }) as unknown as typeof fetch;
 
     const result = await lookupPublicProfile("learner_1", fetchMock);
@@ -149,6 +153,7 @@ describe("lookupPublicProfile", () => {
       username: "learner_1",
       status: "ok",
       profile: { username: "learner_1", totalXp: 123 },
+      rawData: upstreamPayload,
     });
   });
 
@@ -158,6 +163,7 @@ describe("lookupPublicProfile", () => {
       username: "missing_user",
       status: "not_found",
       profile: null,
+      rawData: { users: [] },
     });
   });
 
@@ -178,6 +184,10 @@ describe("lookupPublicProfiles", () => {
     }) as unknown as typeof fetch;
     const results = await lookupPublicProfiles(["one", "two"], fetchMock);
     expect(results.map((item) => item.username)).toEqual(["one", "two"]);
+    expect(results.map((item) => item.rawData)).toEqual([
+      { users: [{ username: "one", totalXp: 1 }] },
+      { users: [{ username: "two", totalXp: 1 }] },
+    ]);
     await expect(lookupPublicProfiles(["One", "one"], fetchMock)).rejects.toThrow(/Duplicate/);
   });
 

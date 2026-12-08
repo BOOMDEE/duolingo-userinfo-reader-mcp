@@ -15,11 +15,11 @@ features:
   - title: 单查与批查
     details: 按明确提供的用户名查询资料。批次最多 10 人，逐项返回状态和 JSON 结果。
   - title: 结构化学习数据
-    details: 获取白名单内的个人资料、课程、XP、打卡、语言和成就字段。
+    details: 获取过滤后的学习资料，并可在 rawData 中查看完整解析 JSON 响应。
   - title: 对比与汇总
     details: 对比公开 XP 与连续打卡，生成课程统计、语言摘要和排名。
-  - title: 默认少收集
-    details: 不登录 Duolingo、不接收密码或 Cookie；邮箱、电话、课堂与内部字段被排除。
+  - title: 原始数据风险
+    details: rawData 不做脱敏，可能含邮箱、电话与内部字段；请按敏感数据处理。
   - title: 运行在 Workers
     details: 无状态、无数据库、不持久化用户资料。MCP endpoint 与文档站分开部署。
   - title: 手动发布门槛
@@ -37,7 +37,7 @@ features:
 ## 从这里开始
 
 - [MCP API 与工具](API)：输入约束、JSON 结构和错误语义。
-- [数据字段与过滤规则](DATA-FIELDS)：哪些公开字段会返回，哪些字段永远丢弃。
+- [数据字段与过滤规则](DATA-FIELDS)：区分白名单 `profile` 与可能包含敏感信息的 `rawData`。
 - [隐私与安全](SECURITY)：批量限制、上游接口风险和公开部署注意事项。
 - [开发、测试与排错](DEVELOPMENT)：本地启动与验证方式。
 - [GitHub Actions 部署](DEPLOYMENT)：Wrangler 设备登录、公开日志风险、域名要求和手动部署步骤。

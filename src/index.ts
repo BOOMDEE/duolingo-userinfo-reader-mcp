@@ -39,12 +39,14 @@ const lookupOutputSchema = z.object({
   username: z.string(),
   status: z.enum(["ok", "not_found", "error"]),
   profile: publicProfileSchema.nullable(),
+  rawData: z.unknown().nullable(),
   error: errorSchema.optional(),
 });
 const batchResultSchema = z.object({
   username: z.string(),
   status: z.enum(["ok", "not_found", "error"]),
   profile: publicProfileSchema.nullable(),
+  rawData: z.unknown().nullable(),
   error: errorSchema.optional(),
 });
 const batchOutputSchema = z.object({
@@ -179,7 +181,7 @@ export function createServer() {
     {
       title: "Get one Duolingo public profile",
       description:
-        "Read the allowlisted public profile for one explicitly supplied Duolingo username. Returns structured JSON; email, phone, auth, classroom, privacy, moderation, and internal fields are excluded.",
+        "Read one explicitly supplied Duolingo username. Returns an allowlisted profile plus rawData containing the complete parsed upstream JSON response (up to 1 MiB), which may include email, phone, and private or internal fields; handle it as sensitive data.",
       inputSchema: z.object({ username: usernameSchema }),
       outputSchema: lookupOutputSchema,
     },
@@ -194,7 +196,7 @@ export function createServer() {
     {
       title: "Get multiple Duolingo public profiles",
       description:
-        `Read up to ${MAX_BATCH_SIZE} explicitly supplied usernames. Each result is independent, in input order, and includes a status; email lookup and username enumeration are not supported.`,
+        `Read up to ${MAX_BATCH_SIZE} explicitly supplied usernames. Each result is independent, in input order, and includes an allowlisted profile plus rawData with that query's complete parsed upstream JSON response (up to 1 MiB), which may contain sensitive or internal fields; email lookup and username enumeration are not supported.`,
       inputSchema: z.object({ usernames: usernameListSchema }),
       outputSchema: batchOutputSchema,
     },

@@ -19,6 +19,7 @@ export type UserLookupResult = {
   username: string;
   status: LookupStatus;
   profile: PublicProfile | null;
+  rawData: unknown | null;
   error?: LookupError;
 };
 
@@ -172,11 +173,17 @@ export function normalizeUsername(input: string): string {
   return username;
 }
 
-function errorResult(username: string, code: string, message: string): UserLookupResult {
+function errorResult(
+  username: string,
+  code: string,
+  message: string,
+  rawData: unknown | null = null,
+): UserLookupResult {
   return {
     username,
     status: "error",
     profile: null,
+    rawData,
     error: { code, message },
   };
 }
@@ -250,7 +257,7 @@ export async function lookupPublicProfile(
     });
 
     if (response.status === 404) {
-      return { username, status: "not_found", profile: null };
+      return { username, status: "not_found", profile: null, rawData: null };
     }
     if (response.status === 429) {
       return errorResult(
@@ -298,6 +305,7 @@ export async function lookupPublicProfile(
         username,
         "invalid_response",
         "Duolingo response did not contain a users array.",
+        payload,
       );
     }
 
@@ -308,13 +316,14 @@ export async function lookupPublicProfile(
         candidate.username.toLowerCase() === username.toLowerCase(),
     );
     if (!match || !isRecord(match)) {
-      return { username, status: "not_found", profile: null };
+      return { username, status: "not_found", profile: null, rawData: payload };
     }
 
     return {
       username,
       status: "ok",
       profile: sanitizePublicProfile(match),
+      rawData: payload,
     };
   } catch {
     if (controller.signal.aborted) {

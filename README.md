@@ -32,7 +32,7 @@
 - 按明确提供的用户名读取单个或批量公开资料；批量最多 10 个，最多 3 个并发请求，并保持输入顺序。
 - 提供用户资料、批量查询、XP/连续打卡比较、学习统计、课程和成就六个 MCP 工具。
 - 返回结构化 JSON；校验用户名、限制响应大小与请求时长，并安全处理上游错误。
-- 使用字段白名单，丢弃邮箱、电话、认证信息、隐私设置、课堂/内部字段及未知字段；不支持邮箱反查或用户名搜索。
+- 单查与批查都提供白名单过滤后的 `profile` 和完整解析上游 JSON 的 `rawData`。`rawData` 不做脱敏，可能包含邮箱、电话及内部/非公开字段；请视为敏感数据。不支持邮箱反查或用户名搜索。
 
 ### MCP 工具
 
@@ -83,7 +83,7 @@ An MCP server for looking up public Duolingo profiles by explicitly supplied use
 - Look up a single profile or a batch of up to 10 explicitly supplied usernames. At most three upstream requests run concurrently, and batch results preserve input order.
 - Six MCP tools for profile lookup, batch lookup, XP/streak comparison, learning statistics, courses, and achievements.
 - Structured JSON responses, username validation, request timeout and response-size limits, and safe upstream error handling.
-- An allowlist of output fields omits email, phone, authentication, privacy, classroom/internal data, and unknown fields. Email lookup and username search are not supported.
+- Single and batch lookups return both an allowlisted `profile` and `rawData` with the complete parsed upstream JSON. `rawData` is not redacted and may contain email, phone, and internal or non-public fields; treat it as sensitive. Email lookup and username search are not supported.
 
 ### MCP tools
 
