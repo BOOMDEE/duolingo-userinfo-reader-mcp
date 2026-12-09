@@ -4,11 +4,17 @@
   "account_id": "92cc45745a6fd7dbbb4b0ce8b216fc17",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-06",
-  "compatibility_flags": ["global_fetch_strictly_public"],
+  "compatibility_flags": ["global_fetch_strictly_public", "fetch_redirect_error"],
   "workers_dev": false,
   "keep_vars": true,
   "observability": {
-    "enabled": true
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": false,
+      "persist": false
+    }
   },
   "kv_namespaces": [
     {
