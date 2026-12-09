@@ -42,6 +42,26 @@ type GithubUser = {
   id: string;
 };
 
+class GithubRequestFailure extends Error {
+  constructor(
+    readonly kind: string,
+    readonly status?: number,
+    readonly oauthError?: string,
+  ) {
+    super("GitHub OAuth request failed.");
+  }
+}
+
+function githubFailureDetails(error: unknown): Record<string, string | number> {
+  if (!(error instanceof GithubRequestFailure)) {
+    return { kind: "network_or_unexpected" };
+  }
+  const details: Record<string, string | number> = { kind: error.kind };
+  if (error.status !== undefined) details.status = error.status;
+  if (error.oauthError) details.oauthError = error.oauthError;
+  return details;
+}
+
 function responseHeaders(extra?: HeadersInit): Headers {
   const headers = new Headers(extra);
   headers.set("Cache-Control", "no-store");
@@ -237,12 +257,18 @@ async function fetchGithubJson(
       redirect: "error",
       signal: controller.signal,
     });
-    if (!response.ok) throw new Error("GitHub OAuth request failed.");
+    if (!response.ok) {
+      throw new GithubRequestFailure("http_error", response.status);
+    }
     const contentType = response.headers.get("content-type") ?? "";
     if (!contentType.toLowerCase().includes("application/json")) {
-      throw new Error("GitHub returned a non-JSON response.");
+      throw new GithubRequestFailure("non_json_response", response.status);
     }
-    return await readJsonLimited(response);
+    try {
+      return await readJsonLimited(response);
+    } catch {
+      throw new GithubRequestFailure("invalid_or_oversized_json", response.status);
+    }
   } finally {
     clearTimeout(timeout);
   }
@@ -274,14 +300,28 @@ async function exchangeGithubCode(
     fetchImpl,
   );
   if (!isRecord(payload) || typeof payload.access_token !== "string") {
-    throw new Error("GitHub did not return an access token.");
+    const knownErrors = new Set([
+      "bad_verification_code",
+      "incorrect_client_credentials",
+      "redirect_uri_mismatch",
+      "unverified_user_email",
+    ]);
+    const rawError = isRecord(payload) ? payload.error : undefined;
+    const oauthError = typeof rawError === "string" && knownErrors.has(rawError)
+      ? rawError
+      : undefined;
+    throw new GithubRequestFailure(
+      oauthError ? "oauth_error" : "invalid_token_response",
+      undefined,
+      oauthError,
+    );
   }
   if (
     payload.access_token.length < 1 ||
     payload.access_token.length > 4096 ||
     /[\r\n]/.test(payload.access_token)
   ) {
-    throw new Error("GitHub returned an invalid access token.");
+    throw new GithubRequestFailure("invalid_access_token");
   }
   return payload.access_token;
 }
@@ -303,7 +343,9 @@ async function getGithubUser(
     },
     fetchImpl,
   );
-  if (!isRecord(payload)) throw new Error("GitHub returned an invalid user.");
+  if (!isRecord(payload)) {
+    throw new GithubRequestFailure("invalid_user_response");
+  }
 
   const rawId = payload.id;
   const id = typeof rawId === "number" && Number.isSafeInteger(rawId) && rawId >= 0
@@ -312,7 +354,7 @@ async function getGithubUser(
       ? rawId
       : "";
   if (!id) {
-    throw new Error("GitHub returned an invalid user.");
+    throw new GithubRequestFailure("invalid_user_response");
   }
   return { id };
 }
@@ -520,16 +562,36 @@ async function handleGithubCallback(
     );
   }
 
-  let githubUser: GithubUser;
+  let accessToken: string;
   try {
-    const accessToken = await exchangeGithubCode(
+    accessToken = await exchangeGithubCode(
       config,
       code,
       codeVerifier,
       fetchImpl,
     );
+  } catch (error) {
+    console.warn("github_oauth_upstream_failure", {
+      stage: "token_exchange",
+      ...githubFailureDetails(error),
+    });
+    return redirectResponse(
+      errors.authorizationErrorRedirect(
+        transaction.request,
+        "temporarily_unavailable",
+      ),
+      transaction.headers,
+    );
+  }
+
+  let githubUser: GithubUser;
+  try {
     githubUser = await getGithubUser(accessToken, fetchImpl);
-  } catch {
+  } catch (error) {
+    console.warn("github_oauth_upstream_failure", {
+      stage: "user_lookup",
+      ...githubFailureDetails(error),
+    });
     return redirectResponse(
       errors.authorizationErrorRedirect(
         transaction.request,

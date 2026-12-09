@@ -240,6 +240,34 @@ describe("handleOAuthRoute", () => {
     expect(response.headers.get("location")).toContain("error=temporarily_unavailable");
   });
 
+  it("logs only safe GitHub token-exchange diagnostics", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
+      error: "incorrect_client_credentials",
+      error_description: "DO_NOT_LOG_RESPONSE_DETAILS",
+    }), { headers: { "content-type": "application/json" } })) as unknown as typeof fetch;
+    try {
+      const response = await handleOAuthRoute(
+        new Request(`https://mcp.example${GITHUB_CALLBACK_PATH}?code=DO_NOT_LOG_AUTH_CODE&state=opaque`),
+        env,
+        makeOAuth(),
+        oauthErrors(),
+        fetchImpl,
+      );
+      expect(response.status).toBe(302);
+      expect(response.headers.get("location")).toContain("error=temporarily_unavailable");
+      expect(warn).toHaveBeenCalledWith("github_oauth_upstream_failure", {
+        stage: "token_exchange",
+        kind: "oauth_error",
+        oauthError: "incorrect_client_credentials",
+      });
+      expect(JSON.stringify(warn.mock.calls)).not.toContain("DO_NOT_LOG_");
+      expect(JSON.stringify(warn.mock.calls)).not.toContain("test-client-secret");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("maps GitHub cancellation to access_denied without calling GitHub APIs", async () => {
     const errors = oauthErrors();
     const fetchImpl = vi.fn() as unknown as typeof fetch;
