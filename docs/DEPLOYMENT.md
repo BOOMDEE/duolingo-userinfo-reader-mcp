@@ -1,6 +1,6 @@
 # GitHub Actions 手动部署到 Cloudflare Workers
 
-本工作流只允许所有者手动启动，并要求明确选择 `deploy`。部署不使用长期 Cloudflare API Token：Wrangler 会在 GitHub Actions 作业中执行 OAuth 设备授权，等待账户所有者批准后才继续部署。
+本工作流只允许所有者手动启动，并要求明确选择 `deploy`。GitHub Actions 通过 `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ACCOUNT_ID` secrets 认证 Wrangler；Token 仅在作业中作为 secret 使用，不应提交、打印或写入构建产物。
 
 ## 两个部署目标
 
@@ -43,16 +43,31 @@ GitHub OAuth Client ID/Client Secret 和 Cloudflare KV namespace ID 尚未写入
 - 仅 `main` 分支可以部署。
 - 手动运行时必须把 `confirm_deployment` 设为 `deploy`；默认选择 `skip`，该任务会被跳过。
 - 部署前执行锁定依赖安装、TypeScript 检查、单元测试、VitePress 构建，以及 OAuth KV、账户配额 Durable Object/migration 的静态配置检查。
-- Wrangler 设备授权后，先核对远程 KV namespace 与 MCP Worker secrets；任何 OAuth 前置配置缺失都会在部署文档 Worker 或 MCP Worker 前终止。
+- Wrangler 使用 Actions secrets 认证后，先核对远程 KV namespace 与 MCP Worker secrets；任何 OAuth 前置配置缺失都会在部署文档 Worker 或 MCP Worker 前终止。
 - 全部预检通过后，才依次部署文档 Worker 和 MCP Worker。
 
-## Wrangler 设备登录与公开日志风险
+## GitHub Actions secrets 与本地登录
 
-工作流使用 `pnpm exec wrangler login --device --browser=false`，即 OAuth 2.0 Device Authorization Grant（Wrangler 4.119.0 或更高版本支持）。不需要在 GitHub Actions 中配置 `CLOUDFLARE_API_TOKEN` 或 `CLOUDFLARE_ACCOUNT_ID` Secret：Account ID 已在 Wrangler 配置中，登录令牌只保存在当前 GitHub-hosted runner 的临时 Wrangler 本地配置中，不会写入仓库、Secret、缓存或构建产物。
+为仓库配置以下 GitHub Actions secrets：
 
-由于本仓库是公开仓库，Actions 运行日志中的设备授权网址和短验证码对公众可见。Wrangler 显示验证码后，打开日志中的授权链接，在 Cloudflare 页面输入验证码，并用拥有上述 Account ID 与目标 zone 权限的账号批准。请只在准备好立即完成授权时启动工作流，并确认是在预期的 Cloudflare 账号中批准。验证码约 5 分钟后过期；若过期，重新运行工作流并使用最新一次运行日志中的新验证码，不要重复使用旧码。
+| Secret | 用途 |
+| --- | --- |
+| `CLOUDFLARE_API_TOKEN` | 供 Wrangler 发布两个 Worker；应只授予部署所需权限 |
+| `CLOUDFLARE_ACCOUNT_ID` | 指定目标 Cloudflare 账户；与 Wrangler 配置中的账户保持一致 |
 
-官方说明：[Log in to Wrangler without a local callback server](https://developers.cloudflare.com/changelog/post/2026-08-04-wrangler-login-device-flow/)。
+工作流不会把 secret 值输出到日志，也不会把它们写入仓库或构建产物。Token 过期、权限不足或账户 ID 不匹配时，部署会在 Wrangler 步骤失败；这不代表线上服务已发布。
+
+本地操作不依赖 GitHub Actions secrets。按 Wrangler 官方流程运行：
+
+```sh
+pnpm exec wrangler login
+```
+
+登录后可运行 `pnpm dev` 或经审阅后执行相应的 `pnpm exec wrangler deploy --config ...`。本地登录状态保存在开发机的 Wrangler 配置中，不应复制到仓库。
+
+## GitHub Actions 日志与发布风险
+
+仓库公开，Actions 日志和部署输出应视为公开信息。不要在命令、调试输出或提交内容中打印 API Token、GitHub OAuth Client Secret、KV 内容或用户资料。
 
 ## 手动触发与验证
 
@@ -60,8 +75,8 @@ GitHub OAuth Client ID/Client Secret 和 Cloudflare KV namespace ID 尚未写入
 
 1. 选择 `main` 分支。
 2. 在 `confirm_deployment` 中明确选择 `deploy`；`skip` 是默认值。
-3. 确认所有者已批准发布、目标 zone/记录前置条件已核实，并准备好立即完成 Cloudflare 设备授权后，点击 **Run workflow**。
-4. 打开本次运行日志，在 `Log in to Cloudflare with a device code` 步骤按提示打开链接、输入短码并批准登录。工作流会等待授权；若验证码过期，重新运行以生成新码。
+3. 确认所有者已批准发布、目标 zone/记录前置条件已核实，并准备好立即完成 Cloudflare API Token 认证后，点击 **Run workflow**。
+4. 确认本次运行使用已配置的 `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ACCOUNT_ID` secrets；工作流不会要求设备码或浏览器批准。
 5. 检查 `Install locked dependencies`、`Run type checks and tests`、`Build VitePress documentation`、`Deploy documentation Worker` 和 `Deploy MCP Worker` 步骤。
 6. 部署完成后检查 `https://mcp.duoinfo.boomdee.dpdns.org/health`，再用 MCP Inspector 连接 `https://mcp.duoinfo.boomdee.dpdns.org/mcp`；打开 `https://docs.duoinfo.boomdee.dpdns.org/` 确认文档导航和页面。
 

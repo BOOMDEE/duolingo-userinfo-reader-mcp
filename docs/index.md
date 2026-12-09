@@ -44,6 +44,20 @@ features:
 - [数据字段与过滤规则](DATA-FIELDS)：区分白名单 `profile` 与可能包含敏感信息的 `rawData`。
 - [隐私与安全](SECURITY)：rawData 风险、OAuth 状态存储、批量资源边界和公开部署注意事项。
 - [开发、测试与排错](DEVELOPMENT)：本地启动与验证方式。
-- [GitHub Actions 部署](DEPLOYMENT)：Wrangler 设备登录、公开日志风险、域名要求和手动部署步骤。
+- [GitHub Actions 部署](DEPLOYMENT)：Actions secrets、公开日志风险、域名要求和手动部署步骤。
 
 > 本项目使用 Duolingo 网站的未文档化接口，不是 Duolingo 官方产品。接口可能变化或限流；请只查询有正当理由且明确提供的用户名。
+
+
+## English
+
+Duolingo Userinfo Reader MCP is an independent Cloudflare Workers service for looking up public profiles by explicitly supplied username. It is not an official Duolingo product and uses an undocumented upstream endpoint.
+
+- [MCP API and tools](API) — inputs, outputs, limits, and errors.
+- [OAuth authentication](AUTHENTICATION) — GitHub sign-in, scopes, quota, and setup.
+- [Data fields](DATA-FIELDS) — allowlisted `profile` fields versus complete `rawData`.
+- [Privacy and security](SECURITY) — sensitive-data handling and usage boundaries.
+- [Development](DEVELOPMENT) — local commands, tests, and troubleshooting.
+- [Deployment](DEPLOYMENT) — manual Actions release, required secrets, and verification.
+
+The `/mcp` endpoint requires a service-issued OAuth token. Each GitHub account defaults to 200 authenticated requests per UTC hour and 400 per UTC day. Batch lookups have no fixed username-count ceiling, but remain bounded by request size, concurrency, timeout, and response budgets. `rawData` is not redacted; treat it as sensitive.

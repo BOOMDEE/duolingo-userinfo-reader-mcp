@@ -13,7 +13,7 @@
   "kv_namespaces": [
     {
       "binding": "OAUTH_KV",
-      "id": "REPLACE_WITH_OAUTH_KV_NAMESPACE_ID"
+      "id": "534f504437294c88a915b7184c803d0a"
     }
   ],
   "durable_objects": {

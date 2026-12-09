@@ -24,6 +24,9 @@ jobs:
     if: github.ref == 'refs/heads/main' && inputs.confirm_deployment == 'deploy'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -49,6 +52,19 @@ jobs:
       - name: Build VitePress documentation
         run: pnpm docs:build
 
+      - name: Verify Cloudflare deployment credentials
+        shell: bash
+        run: |
+          if [[ -z "${CLOUDFLARE_API_TOKEN:-}" ]]; then
+            echo "Configure the CLOUDFLARE_API_TOKEN GitHub Actions secret before deployment."
+            exit 1
+          fi
+          if [[ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]]; then
+            echo "Configure the CLOUDFLARE_ACCOUNT_ID GitHub Actions secret before deployment."
+            exit 1
+          fi
+          echo "Cloudflare deployment credentials are configured; secret values are not printed."
+
       - name: Validate OAuth and account quota bindings
         run: |
           node - <<'NODE'
@@ -73,9 +89,6 @@ jobs:
           }
           console.log('OAuth KV and shared account quota bindings are structurally valid.');
           NODE
-
-      - name: Log in to Cloudflare with a device code
-        run: pnpm exec wrangler login --device --browser=false
 
       - name: Verify production OAuth KV namespace and Worker secrets
         shell: bash

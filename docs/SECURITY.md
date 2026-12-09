@@ -25,7 +25,7 @@ Duolingo 的接口未文档化，可能变更、限流或停止匿名访问。�
 
 `/mcp` 要求本服务签发的 OAuth Bearer token，授权时必须经过每客户端同意与 GitHub OAuth 登录；`/health` 仍公开但只返回健康状态。当前任何有效 GitHub 账号都可登录，没有用户或组织 allowlist，因此这不是“仅仓库成员可用”的访问控制。OAuth 认证不能替代滥用监控或 Cloudflare 边缘限速；也不能让 `rawData` 自动脱敏。Cloudflare Logs/Observability 可能记录运行状态和请求元数据；不要在日志中增加个人资料正文。仓库公开和 Worker 部署必须等待项目所有者审阅并批准。CORS 不是认证。
 
-GitHub Actions 通过 Wrangler OAuth 设备授权登录时，会将授权链接和短码输出到公开仓库的运行日志中；短码约 5 分钟后过期。只应在准备好立即授权时触发，并确认是在预期的 Cloudflare 账户中批准。工作流不保存或上传长期 Cloudflare API Token。
+GitHub Actions 通过 `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ACCOUNT_ID` secrets 认证 Wrangler；Token 不应出现在公开日志、仓库或构建产物中。工作流不会把 Cloudflare Token 持久化到仓库，也不会把用户资料写入日志。本地 Wrangler 登录与生产 Actions secrets 相互独立。
 
 ## 报告问题
 

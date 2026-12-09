@@ -58,9 +58,9 @@ pnpm docs:build
 pnpm dev
 ```
 
-本地 MCP 地址为 `http://localhost:8787/mcp`，健康检查为 `http://localhost:8787/health`；运行 `pnpm docs:dev` 可启动 VitePress。生产部署由 GitHub Actions 手动触发：选择 `main` 分支并明确选择 `deploy`。发布 OAuth 版本前必须按[认证说明](docs/AUTHENTICATION.md)创建 GitHub OAuth App、设置精确回调 URL、配置 `OAUTH_KV` namespace ID 和两个 Worker secrets；工作流会在部署任何 Worker 前预检这些配置。账户配额使用跨实例共享 Durable Object；Cloudflare Dashboard 可选变量为 `RATE_LIMIT_PER_HOUR` 和 `RATE_LIMIT_PER_UTC_DAY`，缺省为 200/400。
+本地 MCP 地址为 `http://localhost:8787/mcp`，健康检查为 `http://localhost:8787/health`；运行 `pnpm docs:dev` 可启动 VitePress。生产部署由 GitHub Actions 手动触发：选择 `main` 分支并明确选择 `deploy`。发布 OAuth 版本前必须按[认证说明](docs/AUTHENTICATION.md)创建 GitHub OAuth App、设置精确回调 URL、配置 `OAUTH_KV` namespace ID 和两个 Worker secrets；工作流会在部署任何 Worker 前预检这些配置。GitHub Actions 使用仓库 secrets `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ACCOUNT_ID`，不在日志中进行交互式登录；本地 Wrangler 仍可使用 `pnpm exec wrangler login`。账户配额使用跨实例共享 Durable Object；Cloudflare Dashboard 可选变量为 `RATE_LIMIT_PER_HOUR` 和 `RATE_LIMIT_PER_UTC_DAY`，缺省为 200/400。
 
-部署工作流会通过 Wrangler OAuth 设备登录显示授权链接和短码，不需要配置 Cloudflare API Token Secret。短码约 5 分钟有效；本仓库公开，Actions 日志中的授权信息对公众可见，因此请只在准备好立即登录并批准时触发。详细步骤见[部署说明](docs/DEPLOYMENT.md)。
+部署工作流要求配置 `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ACCOUNT_ID` 两个 GitHub Actions secrets；Token 只作为 secret 注入，不应写入仓库或日志。本地开发或手动 Wrangler 操作可运行 `pnpm exec wrangler login`。详细步骤见[部署说明](docs/DEPLOYMENT.md)。
 
 ### 安全与使用边界
 
@@ -113,7 +113,7 @@ pnpm dev
 
 The local MCP endpoint is `http://localhost:8787/mcp`; its health endpoint is `http://localhost:8787/health`. Run `pnpm docs:dev` to start VitePress. Production deployment is a manual GitHub Actions workflow: select the `main` branch and explicitly choose `deploy`. Before releasing the OAuth version, create a GitHub OAuth App, set its exact callback URL, configure the `OAUTH_KV` namespace ID, and set both Worker secrets as described in the [authentication guide](docs/AUTHENTICATION.md). The workflow preflights these requirements before deploying either Worker. Shared Durable Objects enforce the per-account quotas; optional Cloudflare Dashboard variables are `RATE_LIMIT_PER_HOUR` and `RATE_LIMIT_PER_UTC_DAY`, defaulting to 200/400.
 
-The workflow uses Wrangler OAuth device login and prints an authorization link and short code; no Cloudflare API Token secret is required. The code expires in about five minutes. This repository is public, so the authorization details in Actions logs are publicly visible; trigger the workflow only when ready to sign in and approve immediately. See the [deployment guide](docs/DEPLOYMENT.md) for details.
+The workflow expects the GitHub Actions secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`; the token is injected as a secret and must never be committed or printed. For local development or manual Wrangler operations, use `pnpm exec wrangler login`. See the [deployment guide](docs/DEPLOYMENT.md) for details.
 
 ### Security and usage
 

@@ -54,7 +54,7 @@ GitHub OAuth App 不请求仓库、组织、邮箱或写入权限。GitHub acces
    第一个命令输入 GitHub OAuth App 的 Client ID，第二个输入 Client Secret。不要把 OAuth Client Secret 配到 GitHub 仓库文件、`vars` 或公开 Actions 输出中。
 4. 部署工作流会先核对 KV namespace 是否存在于已授权的 Cloudflare 账户，并只检查 Worker secret **名称** `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` 是否存在；它不会读取或打印 secret 值。若配置缺失，工作流会在部署文档 Worker 或 MCP Worker 前失败。
 
-代码变更已不代表生产发布。生产部署仍须由项目所有者在 GitHub Actions 手动选择 `deploy` 并完成 Cloudflare 设备授权；本次代码推送不会部署生产 Worker。
+代码变更已不代表生产发布。生产部署仍须由项目所有者在 GitHub Actions 手动选择 `deploy`；工作流使用 `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ACCOUNT_ID` secrets，不会在 Actions 中启动交互式 Cloudflare 登录。本次代码推送不会部署生产 Worker。
 
 ## English
 
@@ -110,7 +110,7 @@ Batch resource limits and account request quotas are independent, and neither is
    Enter the GitHub OAuth App Client ID in the first command and its Client Secret in the second. Do not put the OAuth Client Secret in repository files, Wrangler `vars`, or public Actions output.
 4. Before deploying either Worker, the deployment workflow verifies that the KV namespace exists in the authenticated Cloudflare account and checks only for the names `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`; it does not read or print secret values. Missing configuration stops the workflow before either deployment.
 
-A code push is not a production release. The project owner must still manually select `deploy` in GitHub Actions and complete Cloudflare device authorization. This code change does not deploy the production Worker.
+A code push is not a production release. The project owner must manually select `deploy` in GitHub Actions; the workflow uses the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets and does not perform interactive Cloudflare login. This code change does not deploy the production Worker.
 
 ## Protocol and platform references
 

@@ -12,7 +12,7 @@
 - **Cloudflare：MCP Server / `createMcpHandler`** — <https://developers.cloudflare.com/agents/model-context-protocol/apis/handler-api/>。说明 `agents/mcp/server` 的 stateless handler、MCP SDK v2 服务器工厂、工具注册和 Worker 调用形式。本项目用 `structuredContent` 返回 JSON，同时兼容 MCP 的 SSE/JSON 响应协商。
 - **Cloudflare：Workers Static Assets** — <https://developers.cloudflare.com/workers/static-assets/>。说明 Wrangler `assets.directory` 如何把静态目录部署到 Workers。VitePress 输出目录为 `docs/.vitepress/dist`。
 - **Cloudflare：Custom Domains** — <https://developers.cloudflare.com/workers/configuration/routing/custom-domains/>。说明自定义域名需要 Cloudflare 中 Active 的 zone，Wrangler 可用 `routes` 的 `custom_domain` 配置；Cloudflare 会处理 DNS 与证书，主机名不能有冲突 CNAME，目标 zone 必须由账户控制。
-- **Cloudflare：Wrangler 设备授权登录** — <https://developers.cloudflare.com/changelog/post/2026-08-04-wrangler-login-device-flow/>。说明 `wrangler login --device`、`--browser=false`、设备码与授权链接，以及约 5 分钟的批准时限。
+- **Cloudflare：Environment variables** — <https://developers.cloudflare.com/workers/configuration/environment-variables/>。说明在 Dashboard 管理 Worker 变量；本项目的生产 Actions 认证使用 `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ACCOUNT_ID` secrets，本地 Wrangler 可使用 `wrangler login`。
 - **Cloudflare：Environment variables** — <https://developers.cloudflare.com/workers/configuration/environment-variables/>。说明在 Dashboard 的 Workers & Pages → Worker → Settings → Variables and Secrets 添加环境变量；配额设置使用非敏感的 Text variables `RATE_LIMIT_PER_HOUR` 和 `RATE_LIMIT_PER_UTC_DAY`。
 - **Cloudflare：Wrangler configuration** — <https://developers.cloudflare.com/workers/wrangler/configuration/>。说明 Dashboard 环境变量默认会在下一次 Wrangler 部署时被配置文件覆盖；顶层 `keep_vars: true` 可保留 Dashboard 设置。本项目用此选项支持部署者在 Dashboard 单独调节配额。
 
@@ -31,4 +31,4 @@
 
 ## 项目对来源的处理
 
-本仓库只保存以上公开资料的链接和技术要点，不把外部资料中的用户资料、长期凭据或设备验证码写入文档。设备验证码会在一次 GitHub Actions 日志中即时显示，约 5 分钟有效；由于仓库公开，该日志对公众可见。线上行为以正式部署环境的实际验证为准。
+本仓库只保存以上公开资料的链接和技术要点，不把外部资料中的用户资料、长期凭据或设备验证码写入文档。Cloudflare API Token 只应通过 GitHub Actions secrets 或本地 Wrangler 登录提供；不要把凭据写入仓库、日志或文档。线上行为以正式部署环境的实际验证为准。
