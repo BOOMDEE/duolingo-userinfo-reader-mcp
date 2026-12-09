@@ -94,11 +94,37 @@ describe("handleOAuthRoute", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(response.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+    expect(response.headers.get("content-security-policy")).toContain(
+      "form-action 'self' https://github.com https://client.example;",
+    );
     const html = await response.text();
     expect(html).toContain("Continue with GitHub");
     expect(html).toContain("rawData");
     expect(html).toContain(GITHUB_REQUIRED_SCOPE);
     expect(html).toContain("no GitHub repository, organization, email, or write permissions");
+  });
+
+  it("allows a validated loopback client origin for the consent redirect", async () => {
+    const oauth = makeOAuth({
+      describeConsent: vi.fn(async () => ({
+        clientId: "local-client",
+        clientName: "Local MCP client",
+        redirectUri: "http://127.0.0.1:18851/callback",
+        redirectHost: "127.0.0.1",
+        clientDomain: "",
+        scope: [GITHUB_REQUIRED_SCOPE],
+        redirectIsLoopback: true,
+      } as ConsentDescription)),
+    });
+    const response = await handleOAuthRoute(
+      new Request("https://mcp.example/authorize?client_id=local&response_type=code"),
+      env,
+      oauth,
+      oauthErrors(),
+    );
+    expect(response.headers.get("content-security-policy")).toContain(
+      "form-action 'self' https://github.com http://127.0.0.1:18851;",
+    );
   });
 
   it("rejects malformed authorization forms before invoking consent helpers", async () => {

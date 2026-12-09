@@ -357,9 +357,16 @@ async function handleAuthorizeGet(
   const consent = await oauth.beginConsent(authRequest);
   const headers = responseHeaders(consent.headers);
   headers.set("Content-Type", "text/html; charset=utf-8");
+  // Browsers apply form-action to redirects as well as the initial POST. The
+  // approved POST redirects to GitHub; a denied POST redirects to the already
+  // validated client URI. Restrict both to their exact origins, without a wildcard.
+  const redirectUrl = new URL(description.redirectUri);
+  const clientOrigin = ["http:", "https:"].includes(redirectUrl.protocol)
+    ? ` ${redirectUrl.origin}`
+    : "";
   headers.set(
     "Content-Security-Policy",
-    "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+    `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://github.com${clientOrigin}; base-uri 'none'; frame-ancestors 'none'`,
   );
   headers.set("X-Frame-Options", "DENY");
   return new Response(consentPage(description, consent.handle), {
