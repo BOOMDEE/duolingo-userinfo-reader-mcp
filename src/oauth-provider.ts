@@ -12,8 +12,10 @@ import {
   GITHUB_REQUIRED_SCOPE,
   handleOAuthRoute,
 } from "./oauth-routes";
+import { handleApiKeyManagement } from "./api-keys";
 import { enforceAccountRequestQuota } from "./account-quota";
 import { enforceRequestBodyLimit, MAX_MCP_REQUEST_BODY_BYTES } from "./request-limits";
+import { handleRestApiRequest } from "./rest-api";
 import type { OAuthEnv } from "./oauth-types";
 
 export const OAUTH_ISSUER_URL = "https://mcp.duoinfo.boomdee.dpdns.org";
@@ -72,9 +74,35 @@ export function createOAuthProvider(
     },
   };
 
+  const apiKeyManagementHandler: FetchHandler = {
+    async fetch(request, env, ctx) {
+      const auth = (ctx as OAuthResourceContext<unknown>).auth;
+      if (!auth) {
+        return Response.json(
+          { error: "invalid_token", error_description: "Authentication is required." },
+          {
+            status: 401,
+            headers: {
+              "Cache-Control": "no-store",
+              "WWW-Authenticate": 'Bearer error="invalid_token"',
+            },
+          },
+        );
+      }
+      if (!auth.scope.includes(GITHUB_REQUIRED_SCOPE)) {
+        return insufficientScope(auth, [GITHUB_REQUIRED_SCOPE]);
+      }
+      return handleApiKeyManagement(request, env, auth);
+    },
+  };
+
   let providerOptions: OAuthProviderOptions<OAuthEnv>;
   const defaultHandler: ExportedHandler<OAuthEnv> = {
     async fetch(request, env) {
+      const pathname = new URL(request.url).pathname;
+      if (pathname === "/api" || pathname.startsWith("/api/")) {
+        return handleRestApiRequest(request, env);
+      }
       try {
         const oauth = getOAuthApi(providerOptions, env);
         return await handleOAuthRoute(
@@ -99,8 +127,10 @@ export function createOAuthProvider(
   };
 
   providerOptions = {
-    apiRoute: "/mcp",
-    apiHandler,
+    apiHandlers: {
+      "/mcp": apiHandler,
+      "/mcp/v1/api-keys": apiKeyManagementHandler,
+    },
     defaultHandler,
     authorizeEndpoint: "/authorize",
     tokenEndpoint: "/oauth/token",

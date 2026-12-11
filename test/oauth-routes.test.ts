@@ -16,6 +16,7 @@ import type { OAuthEnv } from "../src/oauth-types";
 const env: OAuthEnv = {
   OAUTH_KV: {} as KVNamespace,
   ACCOUNT_QUOTA: {} as DurableObjectNamespace,
+  API_KEY_STORE: {} as DurableObjectNamespace,
   GITHUB_CLIENT_ID: "test-client-id",
   GITHUB_CLIENT_SECRET: "test-client-secret",
 };
@@ -75,7 +76,7 @@ describe("handleOAuthRoute", () => {
     const oauth = makeOAuth();
     const response = await handleOAuthRoute(
       new Request("https://mcp.example/authorize?client_id=test&response_type=code"),
-      { OAUTH_KV: env.OAUTH_KV, ACCOUNT_QUOTA: env.ACCOUNT_QUOTA },
+      { OAUTH_KV: env.OAUTH_KV, ACCOUNT_QUOTA: env.ACCOUNT_QUOTA, API_KEY_STORE: env.API_KEY_STORE },
       oauth,
       oauthErrors(),
     );

@@ -31,9 +31,13 @@ MCP 本地地址默认是 `http://localhost:8787`，MCP endpoint 为 `/mcp`，�
 ```text
 src/duolingo-api.ts    固定 API 请求、字段白名单、校验、批量并发控制
 src/index.ts           MCP Worker 路由与工具
-test/                  上游解析、过滤、输入约束的单元测试
+src/rest-api.ts        API Key 认证、REST 查询与 OpenAPI 文档
+src/api-keys.ts        API Key 创建、哈希存储、验证与撤销
+src/account-quota.ts   每账户配额与 API Key 索引 Durable Object
+test/                  上游解析、配额、API Key、REST 与输入约束测试
 docs/                  VitePress Markdown 文档源文件
   .vitepress/config.ts VitePress 导航、侧边栏和站内搜索
+  .vitepress/theme/    REST Playground Vue 组件
 wrangler.jsonc         MCP Worker 与 mcp.duoinfo... 自定义域名
 wrangler.docs.jsonc    VitePress 静态资源 Worker 与 docs.duoinfo... 域名
 .github/workflows/     只手动触发的双 Worker 部署 workflow
@@ -43,7 +47,7 @@ wrangler.docs.jsonc    VitePress 静态资源 Worker 与 docs.duoinfo... 域名
 
 ## 测试原则
 
-单元测试使用合成响应，不调用真实账号，不依赖 Duolingo 登录，也不保存个人资料。端到端核验如需进行，应使用公开资料并遵守请求上限；不要将真实用户 JSON 加入 fixture、日志、截图或 Git 历史。
+单元测试使用合成响应，不调用真实账号，不依赖 Duolingo 登录，也不保存个人资料。API Key 测试覆盖只保存哈希、验证、列表、撤销、每账户有效 Key 上限、REST Bearer 认证，以及单查/批查完整 `rawData`。端到端核验如需进行，应使用公开资料并遵守请求上限；不要将真实用户 JSON 加入 fixture、日志、截图或 Git 历史。
 
 本地 Wrangler/Workerd 的外网请求可能受运行环境网络限制。若本地 MCP 握手通过但外网资料调用报 `network_error`，应先区分本地 egress 限制与代码缺陷；不得为了验证而自动部署到线上。
 

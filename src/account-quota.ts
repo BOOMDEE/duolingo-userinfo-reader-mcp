@@ -30,6 +30,19 @@ type QuotaResult = {
   exceeded: Array<"hour" | "utcDay">;
 };
 
+export type ApiKeyIndexEntry = {
+  id: string;
+  name: string;
+  prefix: string;
+  createdAt: string;
+  revokedAt?: string;
+};
+
+export const MAX_API_KEYS_PER_ACCOUNT = 10;
+const MAX_API_KEY_HISTORY_PER_ACCOUNT = 50;
+const API_KEYS_STORAGE_KEY = "account-api-keys-v1";
+const MAX_API_KEY_INDEX_BODY_BYTES = 4 * 1024;
+
 export type RequestQuotaEnvironment = Pick<
   OAuthEnv,
   | "ACCOUNT_QUOTA"
@@ -128,8 +141,125 @@ export class AccountQuotaDurableObject {
     this.storage = state.storage;
   }
 
+  private async handleApiKeyIndex(request: Request, path: string): Promise<Response> {
+    if (path === "/api-keys/list" && request.method === "GET") {
+      const stored = await this.storage.get<unknown>(API_KEYS_STORAGE_KEY);
+      const keys = Array.isArray(stored)
+        ? stored.filter((entry): entry is ApiKeyIndexEntry =>
+          typeof entry === "object" && entry !== null &&
+          typeof (entry as ApiKeyIndexEntry).id === "string" &&
+          typeof (entry as ApiKeyIndexEntry).name === "string" &&
+          typeof (entry as ApiKeyIndexEntry).prefix === "string" &&
+          typeof (entry as ApiKeyIndexEntry).createdAt === "string" &&
+          ((entry as ApiKeyIndexEntry).revokedAt === undefined ||
+            typeof (entry as ApiKeyIndexEntry).revokedAt === "string"),
+        )
+        : [];
+      return jsonResponse({ keys });
+    }
+
+    if (
+      (path === "/api-keys/register" || path === "/api-keys/revoke") &&
+      request.method === "POST"
+    ) {
+      let body: unknown;
+      try {
+        const bytes = new Uint8Array(await request.arrayBuffer());
+        if (bytes.byteLength > MAX_API_KEY_INDEX_BODY_BYTES) {
+          return jsonResponse({ error: "request_too_large" }, 413);
+        }
+        body = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+      } catch {
+        return jsonResponse({ error: "invalid_request" }, 400);
+      }
+      if (typeof body !== "object" || body === null || Array.isArray(body)) {
+        return jsonResponse({ error: "invalid_request" }, 400);
+      }
+      const value = body as Record<string, unknown>;
+
+      if (path === "/api-keys/register") {
+        const entry = value as Partial<ApiKeyIndexEntry>;
+        if (
+          typeof entry.id !== "string" || !/^[A-Za-z0-9_-]{16}$/.test(entry.id) ||
+          typeof entry.name !== "string" || entry.name.length < 1 || entry.name.length > 40 ||
+          typeof entry.prefix !== "string" || typeof entry.createdAt !== "string"
+        ) return jsonResponse({ error: "invalid_request" }, 400);
+        const id = entry.id;
+        const name = entry.name;
+        const prefix = entry.prefix;
+        const createdAt = entry.createdAt;
+
+        const result = await this.storage.transaction(async (transaction) => {
+          const stored = await transaction.get<unknown>(API_KEYS_STORAGE_KEY);
+          const keys = Array.isArray(stored)
+            ? stored.filter((item): item is ApiKeyIndexEntry =>
+              typeof item === "object" && item !== null &&
+              typeof (item as ApiKeyIndexEntry).id === "string" &&
+              typeof (item as ApiKeyIndexEntry).name === "string" &&
+              typeof (item as ApiKeyIndexEntry).prefix === "string" &&
+              typeof (item as ApiKeyIndexEntry).createdAt === "string" &&
+              ((item as ApiKeyIndexEntry).revokedAt === undefined ||
+                typeof (item as ApiKeyIndexEntry).revokedAt === "string"),
+            )
+            : [];
+          if (keys.some((item) => item.id === id)) return "duplicate" as const;
+          if (keys.filter((item) => !item.revokedAt).length >= MAX_API_KEYS_PER_ACCOUNT) {
+            return "limit" as const;
+          }
+          const next: ApiKeyIndexEntry[] = [
+            ...keys,
+            {
+              id,
+              name,
+              prefix,
+              createdAt,
+            },
+          ].sort((left, right) => left.createdAt.localeCompare(right.createdAt))
+            .slice(-MAX_API_KEY_HISTORY_PER_ACCOUNT);
+          await transaction.put(API_KEYS_STORAGE_KEY, next);
+          return "created" as const;
+        });
+        if (result === "duplicate") return jsonResponse({ error: "key_id_conflict" }, 409);
+        if (result === "limit") return jsonResponse({ error: "api_key_limit_reached" }, 429);
+        return jsonResponse({ registered: true }, 201);
+      }
+
+      if (typeof value.id !== "string" || !/^[A-Za-z0-9_-]{16}$/.test(value.id)) {
+        return jsonResponse({ error: "invalid_request" }, 400);
+      }
+      const revoked = await this.storage.transaction(async (transaction) => {
+        const stored = await transaction.get<unknown>(API_KEYS_STORAGE_KEY);
+        const keys = Array.isArray(stored)
+          ? stored.filter((item): item is ApiKeyIndexEntry =>
+            typeof item === "object" && item !== null &&
+            typeof (item as ApiKeyIndexEntry).id === "string" &&
+            typeof (item as ApiKeyIndexEntry).name === "string" &&
+            typeof (item as ApiKeyIndexEntry).prefix === "string" &&
+            typeof (item as ApiKeyIndexEntry).createdAt === "string" &&
+            ((item as ApiKeyIndexEntry).revokedAt === undefined ||
+              typeof (item as ApiKeyIndexEntry).revokedAt === "string"),
+          )
+          : [];
+        const index = keys.findIndex((item) => item.id === value.id);
+        if (index < 0) return false;
+        if (!keys[index]?.revokedAt) {
+          keys[index] = { ...keys[index]!, revokedAt: new Date().toISOString() };
+          await transaction.put(API_KEYS_STORAGE_KEY, keys);
+        }
+        return true;
+      });
+      return revoked
+        ? jsonResponse({ revoked: true })
+        : jsonResponse({ error: "not_found" }, 404);
+    }
+
+    return jsonResponse({ error: "not_found" }, 404);
+  }
+
   async fetch(request: Request): Promise<Response> {
-    if (request.method !== "POST" || new URL(request.url).pathname !== "/consume") {
+    const path = new URL(request.url).pathname;
+    if (path.startsWith("/api-keys/")) return this.handleApiKeyIndex(request, path);
+    if (request.method !== "POST" || path !== "/consume") {
       return jsonResponse({ error: "not_found" }, 404);
     }
 
@@ -196,7 +326,7 @@ export class AccountQuotaDurableObject {
       return jsonResponse(
         {
           error: "rate_limit_exceeded",
-          error_description: "The authenticated GitHub account has reached its MCP request quota.",
+          error_description: "The authenticated GitHub account has reached its profile lookup request quota.",
           limits: result.limits,
           remaining: result.remaining,
           exceeded: result.exceeded,

@@ -1,0 +1,96 @@
+# REST API Playground
+
+<ApiPlayground />
+
+## 中文
+
+在上方 Playground 中先连接 GitHub，再创建 API Key 并测试单查或批查。OAuth access token 只保存在当前浏览器标签页的 `sessionStorage`；新建的 API Key 只在页面内存中显示一次，刷新后不会保留。
+
+### 认证方式
+
+- `/mcp` 始终要求本服务签发的 OAuth access token；API Key 不能调用 MCP。
+- Key 管理使用 OAuth access token 和本服务 scope `mcp:read`。这是服务自己的权限范围，不是 GitHub OAuth scope；GitHub OAuth App 不申请额外 GitHub scopes。
+- API Key 只用于 REST 用户资料查询。每个账户最多有 10 个有效 Key；撤销后立即失效。
+- REST API 使用 `Authorization: Bearer $API_KEY`。CORS 允许浏览器跨源调用，但 Key 是持有者凭证，不要写入公开前端代码或提交到仓库。
+
+Key 管理端点（使用 OAuth access token）：
+
+| 方法 | 路径 | 用途 |
+| --- | --- | --- |
+| `GET` | `/mcp/v1/api-keys` | 列出本账户的 Key |
+| `POST` | `/mcp/v1/api-keys` | 创建 Key，正文为 `{"name":"本地调试"}`；完整 Key 仅返回一次 |
+| `DELETE` | `/mcp/v1/api-keys/{id}` | 撤销 Key |
+
+### REST 查询端点
+
+| 方法 | 路径 | 用途 |
+| --- | --- | --- |
+| `GET` | `/api/v1/users/{username}` | 查询一个用户名 |
+| `POST` | `/api/v1/users/batch` | 批量查询；正文为 `{"usernames":["Duolingo","learner_two"]}` |
+| `GET` | `/api/v1/openapi.json` | OpenAPI 3.1 描述 |
+
+单查和批查都会返回白名单 `profile` 与完整解析后的 `rawData`。`rawData` 不做字段过滤或脱敏，可能包含敏感或内部字段。批量没有固定用户名数量上限；每个请求体最多 64 KiB，并受每批 3 个并发上游请求、每用户 10 秒、每批 120 秒、每个上游响应 1 MiB、每批总响应 8 MiB 的边界约束。通过认证的 REST 查询与 `/mcp` 请求共享每账户配额：默认每 UTC 小时 200 次、每 UTC 日 400 次，可通过 `RATE_LIMIT_PER_HOUR` 和 `RATE_LIMIT_PER_UTC_DAY` 配置。
+
+### 可运行示例
+
+先在 Playground 创建 Key，然后在本机 shell 设置环境变量：
+
+```bash
+export API_KEY='粘贴刚创建的 Key'
+```
+
+单查：
+
+```bash
+curl -sS \
+  -H "Authorization: Bearer $API_KEY" \
+  "https://mcp.duoinfo.boomdee.dpdns.org/api/v1/users/Duolingo"
+```
+
+批查：
+
+```bash
+curl -sS -X POST \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"usernames":["Duolingo","learner_two"]}' \
+  "https://mcp.duoinfo.boomdee.dpdns.org/api/v1/users/batch"
+```
+
+成功响应的结构示例（字段随上游数据变化）：
+
+```json
+{
+  "username": "Duolingo",
+  "status": "ok",
+  "profile": { "username": "Duolingo", "totalXp": 12345 },
+  "rawData": { "users": [{ "username": "Duolingo", "otherUpstreamFields": "..." }] }
+}
+```
+
+批量响应包含按输入顺序排列的 `results` 和 `found`、`notFound`、`errors` 计数。单项的上游错误会作为 `status: "error"` 返回，不会覆盖同批其他结果。
+
+### 常见错误
+
+缺少或无效的 API Key 返回 `401`：
+
+```json
+{
+  "error": {
+    "code": "unauthorized",
+    "message": "A valid API key is required in the Authorization: Bearer header."
+  }
+}
+```
+
+达到账户配额返回 `429`，响应附带窗口限额、剩余次数、重置时间和 `retryAfterSeconds`；HTTP 头也会提供 `Retry-After`。请求体超出 64 KiB 返回 `413`。完整配额和边界见[认证说明](AUTHENTICATION.md)，字段风险见[隐私与安全](SECURITY.md)，MCP 工具定义见[API 文档](API.md)。
+
+## English
+
+Use the playground above to sign in with GitHub, create an API key, and try single or batch lookups. OAuth access tokens stay in the current tab's `sessionStorage`; a newly created API key is shown once in page memory and is not retained after refresh.
+
+`/mcp` always requires a service-issued OAuth access token; API keys do not work for MCP. Key management uses the OAuth token and the service's `mcp:read` scope. That is a service scope, not a GitHub OAuth scope: the GitHub OAuth App requests no additional GitHub scopes. API keys authorize REST profile lookups only. Each account can have up to 10 active keys; revocation takes effect immediately.
+
+REST routes are `GET /api/v1/users/{username}`, `POST /api/v1/users/batch`, and `GET /api/v1/openapi.json`. Send the API key as `Authorization: Bearer $API_KEY`. REST responses include the allowlisted `profile` and complete parsed `rawData`; the latter is not redacted and may contain sensitive or internal fields. Batch requests have no fixed username-count ceiling, but are bounded by a 64 KiB request body, three concurrent upstream calls, 10 seconds per user, 120 seconds per batch, 1 MiB per upstream response, and 8 MiB aggregate response budget. Authenticated REST lookups and `/mcp` requests share the per-account quota: 200 requests per UTC hour and 400 per UTC day by default, configurable through `RATE_LIMIT_PER_HOUR` and `RATE_LIMIT_PER_UTC_DAY`.
+
+Create a key in the playground, then run the [single-user](#可运行示例) or batch `curl` example above after setting `API_KEY` in your shell. The REST API allows cross-origin browser requests; keep keys out of public client-side code and source control.

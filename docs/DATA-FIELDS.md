@@ -8,7 +8,7 @@
 
 ## 完整原始响应：`rawData`
 
-单用户 `get_user_info` 和批量 `get_users_info` 的每项结果另含 `rawData`：对于 2xx、`Content-Type` 为 JSON 且 body 可解析为 JSON 的上游响应，它保留完整 JSON 数据结构，包括 `users` 外层包装、该响应中所有用户对象以及白名单之外的字段；不只限于匹配到的资料，也不做字段过滤、脱敏或字段长度截断。批量查询会为每个用户名单独查询，并在对应结果内保留那次查询的响应。
+MCP 工具 `get_user_info` / `get_users_info` 与 REST 单查/批查的每项结果另含 `rawData`：对于 2xx、`Content-Type` 为 JSON 且 body 可解析为 JSON 的上游响应，它保留完整 JSON 数据结构，包括 `users` 外层包装、该响应中所有用户对象以及白名单之外的字段；不只限于匹配到的资料，也不做字段过滤、脱敏或字段长度截断。批量查询会为每个用户名单独查询，并在对应结果内保留那次查询的响应。REST 路径与请求格式见[Playground](PLAYGROUND.md)。
 
 原始响应可能包含邮箱、电话、认证/隐私/课堂信息、内部字段或其他非公开数据。`rawData` 是解析后的 JSON 值，不是字节级响应原文；不会保留空白、键顺序或 HTTP headers。单次上游响应仍受 1 MiB 限制。404、其他非 2xx、非 JSON/无效 JSON、超时及网络错误时为 `null`；解析成功但结构不符合预期的 JSON 会保存在 `rawData`，同时 `status` 为 `error`。调用方应把 `rawData` 视为敏感数据，并谨慎展示、转发和存储。
 

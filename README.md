@@ -24,17 +24,35 @@
 | 服务 | 地址 |
 | --- | --- |
 | MCP | [`https://mcp.duoinfo.boomdee.dpdns.org/mcp`](https://mcp.duoinfo.boomdee.dpdns.org/mcp) |
+| REST API | [`https://mcp.duoinfo.boomdee.dpdns.org/api/v1`](https://mcp.duoinfo.boomdee.dpdns.org/api/v1) |
+| REST Playground | [`https://docs.duoinfo.boomdee.dpdns.org/PLAYGROUND`](https://docs.duoinfo.boomdee.dpdns.org/PLAYGROUND) |
+| OpenAPI | [`https://mcp.duoinfo.boomdee.dpdns.org/api/v1/openapi.json`](https://mcp.duoinfo.boomdee.dpdns.org/api/v1/openapi.json) |
 | 健康检查 | [`https://mcp.duoinfo.boomdee.dpdns.org/health`](https://mcp.duoinfo.boomdee.dpdns.org/health) |
 | 文档 | [`https://docs.duoinfo.boomdee.dpdns.org/`](https://docs.duoinfo.boomdee.dpdns.org/) |
 
 ### 功能
 
-- `/mcp` 强制 GitHub OAuth 身份认证和每个 MCP 客户端的授权同意；`/health` 仅为公开健康检查。
-- 每个 GitHub 账户默认每小时最多 200 次、每 UTC 日最多 400 次请求；部署者可在 Cloudflare Worker **Settings → Variables and Secrets** 中调整，未设置时采用代码默认值。
+- `/mcp` 强制本服务签发的 OAuth 身份认证和每个 MCP 客户端的授权同意；`mcp:read` 是服务 scope，GitHub OAuth 不申请额外 GitHub scopes。
+- REST 查询使用账户创建的 API Key；Key 只用于 REST，不适用于 `/mcp`。每个账户最多 10 个有效 Key，完整 Key 只显示一次。
+- 每个 GitHub 账户的 MCP/REST 查询默认每小时最多 200 次、每 UTC 日最多 400 次；部署者可在 Cloudflare Worker **Settings → Variables and Secrets** 中调整，未设置时采用代码默认值。
 - 按明确提供的用户名读取单个或批量公开资料；无固定批量人数上限，最多 3 个并发请求并保持输入顺序。
 - 提供用户资料、批量查询、XP/连续打卡比较、学习统计、课程和成就六个 MCP 工具。
 - 返回结构化 JSON；每批请求体最多 64 KiB、最长 120 秒、上游总响应预算 8 MiB、单次查询 10 秒，并安全处理上游错误。
 - 单查与批查都提供白名单过滤后的 `profile` 和完整解析上游 JSON 的 `rawData`。`rawData` 不做脱敏，可能包含邮箱、电话及内部/非公开字段；请视为敏感数据。不支持邮箱反查或用户名搜索。
+
+### REST API 与 Playground
+
+- `GET /api/v1/users/{username}`：查询一个用户名。
+- `POST /api/v1/users/batch`：批量查询；没有固定的用户名数量上限，受请求体和上游资源预算约束。
+- `GET /api/v1/openapi.json`：获取 OpenAPI 3.1 描述。
+- 通过服务 OAuth token 管理 API Key：`GET` / `POST /mcp/v1/api-keys`、`DELETE /mcp/v1/api-keys/{id}`。该管理端点需要本服务 `mcp:read` scope，不使用 GitHub scopes。
+
+打开[内嵌 Playground](https://docs.duoinfo.boomdee.dpdns.org/PLAYGROUND)创建 Key 并试用。命令行示例：
+
+```sh
+curl -H "Authorization: Bearer $API_KEY" \
+  "https://mcp.duoinfo.boomdee.dpdns.org/api/v1/users/Duolingo"
+```
 
 ### MCP 工具
 
@@ -77,17 +95,34 @@ An MCP server for looking up public Duolingo profiles by explicitly supplied use
 | Service | URL |
 | --- | --- |
 | MCP | [`https://mcp.duoinfo.boomdee.dpdns.org/mcp`](https://mcp.duoinfo.boomdee.dpdns.org/mcp) |
+| REST API | [`https://mcp.duoinfo.boomdee.dpdns.org/api/v1`](https://mcp.duoinfo.boomdee.dpdns.org/api/v1) |
+| REST Playground | [`https://docs.duoinfo.boomdee.dpdns.org/PLAYGROUND`](https://docs.duoinfo.boomdee.dpdns.org/PLAYGROUND) |
+| OpenAPI | [`https://mcp.duoinfo.boomdee.dpdns.org/api/v1/openapi.json`](https://mcp.duoinfo.boomdee.dpdns.org/api/v1/openapi.json) |
 | Health check | [`https://mcp.duoinfo.boomdee.dpdns.org/health`](https://mcp.duoinfo.boomdee.dpdns.org/health) |
 | Documentation | [`https://docs.duoinfo.boomdee.dpdns.org/`](https://docs.duoinfo.boomdee.dpdns.org/) |
 
 ### Features
 
-- `/mcp` requires GitHub OAuth authentication and consent for each MCP client; `/health` is a public health check only.
-- Each GitHub account defaults to 200 requests per hour and 400 per UTC day. Deployers can adjust these values in the Cloudflare Worker **Settings → Variables and Secrets**; unset variables use the code defaults.
+- `/mcp` requires a service-issued OAuth token and consent for each MCP client. `mcp:read` is a service scope; GitHub OAuth requests no extra GitHub scopes.
+- REST lookups use account-created API keys, which do not work with `/mcp`. Each account can have up to 10 active keys; a full key is shown only once.
+- Each GitHub account defaults to 200 MCP/REST lookups per hour and 400 per UTC day. Deployers can adjust these values in the Cloudflare Worker **Settings → Variables and Secrets**; unset variables use the code defaults.
 - Look up single profiles or batches of explicitly supplied usernames, with no fixed per-batch user-count ceiling. At most three upstream requests run concurrently, and results preserve input order.
 - Six MCP tools for profile lookup, batch lookup, XP/streak comparison, learning statistics, courses, and achievements.
 - Structured JSON responses, username validation, a 64 KiB MCP request-body limit, a 120-second batch deadline, an 8 MiB aggregate upstream-response budget, a 10-second per-user timeout, and safe upstream error handling.
 - Single and batch lookups return both an allowlisted `profile` and `rawData` with the complete parsed upstream JSON. `rawData` is not redacted and may contain email, phone, and internal or non-public fields; treat it as sensitive. Email lookup and username search are not supported.
+
+### REST API and Playground
+
+- `GET /api/v1/users/{username}` looks up one username; `POST /api/v1/users/batch` looks up a batch with no fixed username-count ceiling.
+- `GET /api/v1/openapi.json` serves the OpenAPI 3.1 description.
+- Manage keys with a service OAuth token at `GET` / `POST /mcp/v1/api-keys` and `DELETE /mcp/v1/api-keys/{id}`. This management API uses the service's `mcp:read` scope and does not request GitHub scopes.
+
+Create a key and try the [embedded Playground](https://docs.duoinfo.boomdee.dpdns.org/PLAYGROUND). Example:
+
+```sh
+curl -H "Authorization: Bearer $API_KEY" \
+  "https://mcp.duoinfo.boomdee.dpdns.org/api/v1/users/Duolingo"
+```
 
 ### MCP tools
 
@@ -121,7 +156,7 @@ The service only calls `https://www.duolingo.com/2017-06-30/users?username=...`.
 
 ### Documentation
 
-[API and MCP tools](docs/API.md) · [OAuth authentication and setup](docs/AUTHENTICATION.md) · [Data fields and filtering](docs/DATA-FIELDS.md) · [Privacy and security](docs/SECURITY.md) · [Development and testing](docs/DEVELOPMENT.md) · [Deployment](docs/DEPLOYMENT.md) · [References](docs/REFERENCES.md)
+[REST Playground](docs/PLAYGROUND.md) · [API and MCP tools](docs/API.md) · [OAuth authentication and setup](docs/AUTHENTICATION.md) · [Data fields and filtering](docs/DATA-FIELDS.md) · [Privacy and security](docs/SECURITY.md) · [Development and testing](docs/DEVELOPMENT.md) · [Deployment](docs/DEPLOYMENT.md) · [References](docs/REFERENCES.md)
 
 ### License
 

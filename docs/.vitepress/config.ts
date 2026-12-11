@@ -10,6 +10,7 @@ export default defineConfig({
     nav: [
       { text: "首页", link: "/" },
       { text: "快速开始", link: "/QUICKSTART" },
+      { text: "Playground", link: "/PLAYGROUND" },
       { text: "工具 API", link: "/API" },
       { text: "OAuth 认证", link: "/AUTHENTICATION" },
       { text: "数据字段", link: "/DATA-FIELDS" },
@@ -22,6 +23,7 @@ export default defineConfig({
         items: [
           { text: "项目总览", link: "/" },
           { text: "快速开始", link: "/QUICKSTART" },
+          { text: "REST API Playground", link: "/PLAYGROUND" },
           { text: "MCP API 与工具", link: "/API" },
           { text: "OAuth 身份认证", link: "/AUTHENTICATION" },
         ],

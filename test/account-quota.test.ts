@@ -5,6 +5,7 @@ import {
   DEFAULT_REQUEST_LIMIT_PER_HOUR,
   DEFAULT_REQUEST_LIMIT_PER_UTC_DAY,
   MAX_CONFIGURED_REQUEST_LIMIT,
+  MAX_API_KEYS_PER_ACCOUNT,
   enforceAccountRequestQuota,
   getRequestQuotaLimits,
   parseRequestLimit,
@@ -36,6 +37,10 @@ class MemoryDurableStorage {
     } finally {
       release();
     }
+  }
+
+  async get<T = unknown>(key: string): Promise<T | undefined> {
+    return this.values.get(key) as T | undefined;
   }
 }
 
@@ -154,6 +159,37 @@ describe("AccountQuotaDurableObject", () => {
       body: JSON.stringify({ perHour: 0, perUtcDay: 20 }),
     }));
     expect(response.status).toBe(400);
+  });
+
+  it("atomically enforces the active API-key limit and permits replacement after revocation", async () => {
+    const object = createQuotaObject(new MemoryDurableStorage());
+    const register = (index: number) => object.fetch(new Request("https://account-quota.internal/api-keys/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: index.toString(36).padStart(16, "0"),
+        name: `key ${index}`,
+        prefix: "duo_live_abcdef…",
+        createdAt: new Date(index).toISOString(),
+      }),
+    }));
+    const responses = await Promise.all(
+      Array.from({ length: MAX_API_KEYS_PER_ACCOUNT + 1 }, (_, index) => register(index + 1)),
+    );
+    expect(responses.filter((response) => response.status === 201)).toHaveLength(MAX_API_KEYS_PER_ACCOUNT);
+    expect(responses.filter((response) => response.status === 429)).toHaveLength(1);
+
+    const id = "0000000000000001";
+    const revoked = await object.fetch(new Request("https://account-quota.internal/api-keys/revoke", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    }));
+    expect(revoked.status).toBe(200);
+    expect((await register(MAX_API_KEYS_PER_ACCOUNT + 1)).status).toBe(201);
+    const listed = await object.fetch(new Request("https://account-quota.internal/api-keys/list"));
+    const payload = await listed.json() as { keys: Array<{ id: string; revokedAt?: string }> };
+    expect(payload.keys.find((item) => item.id === id)?.revokedAt).toBeTruthy();
   });
 });
 

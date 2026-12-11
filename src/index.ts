@@ -13,29 +13,10 @@ import {
 } from "./duolingo-api";
 import { createOAuthProvider } from "./oauth-provider";
 import type { OAuthEnv } from "./oauth-types";
+import { usernameListSchema, usernameSchema } from "./user-input";
 
 export { AccountQuotaDurableObject } from "./account-quota";
-
-const USERNAME_PATTERN = /^[\p{L}\p{N}_.-]+$/u;
-const usernameSchema = z
-  .string()
-  .trim()
-  .min(1, "Username must not be empty.")
-  .max(50, "Username must be 50 characters or fewer.")
-  .regex(
-    USERNAME_PATTERN,
-    "Use a Duolingo username only; email addresses and other lookup keys are not accepted.",
-  );
-
-const usernameListSchema = z
-  .array(usernameSchema)
-  .min(1, "Provide at least one username.")
-  .refine(
-    (usernames) =>
-      new Set(usernames.map((username) => username.toLowerCase())).size ===
-      usernames.length,
-    "Duplicate usernames are not allowed in a batch.",
-  );
+export { ApiKeyRecordDurableObject } from "./api-keys";
 
 const publicProfileSchema = z.record(z.string(), z.unknown());
 const errorSchema = z.object({ code: z.string(), message: z.string() });

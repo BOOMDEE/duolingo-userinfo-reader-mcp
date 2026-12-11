@@ -87,7 +87,15 @@ jobs:
             console.error('Configure the ACCOUNT_QUOTA Durable Object binding and SQLite migration before deployment.');
             process.exit(1);
           }
-          console.log('OAuth KV and shared account quota bindings are structurally valid.');
+          const keyBinding = config.durable_objects?.bindings?.find((item) =>
+            item.name === 'API_KEY_STORE' && item.class_name === 'ApiKeyRecordDurableObject');
+          const keyMigration = config.migrations?.some((migration) =>
+            migration.new_sqlite_classes?.includes('ApiKeyRecordDurableObject'));
+          if (!keyBinding || !keyMigration) {
+            console.error('Configure the API_KEY_STORE Durable Object binding and SQLite migration before deployment.');
+            process.exit(1);
+          }
+          console.log('OAuth KV, account quota, and API key storage bindings are structurally valid.');
           NODE
 
       - name: Verify production OAuth KV namespace and Worker secrets

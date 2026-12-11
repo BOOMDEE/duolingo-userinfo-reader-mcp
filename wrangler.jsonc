@@ -27,6 +27,10 @@
       {
         "name": "ACCOUNT_QUOTA",
         "class_name": "AccountQuotaDurableObject"
+      },
+      {
+        "name": "API_KEY_STORE",
+        "class_name": "ApiKeyRecordDurableObject"
       }
     ]
   },
@@ -34,6 +38,10 @@
     {
       "tag": "v1",
       "new_sqlite_classes": ["AccountQuotaDurableObject"]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["ApiKeyRecordDurableObject"]
     }
   ],
   "routes": [
