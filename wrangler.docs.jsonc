@@ -12,6 +12,10 @@
     {
       "pattern": "docs.duoinfo.boomdee.dpdns.org",
       "custom_domain": true
+    },
+    {
+      "pattern": "docs.duolingo-userinfo-reader-mcp.boomdee.dpdns.org",
+      "custom_domain": true
     }
   ]
 }

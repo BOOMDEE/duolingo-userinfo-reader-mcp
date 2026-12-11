@@ -7,9 +7,11 @@
 | 服务 | Wrangler 配置 | Worker 名称 | 自定义域名 |
 | --- | --- | --- | --- |
 | MCP API | `wrangler.jsonc` | `duolingo-userinfo-reader-mcp` | `mcp.duoinfo.boomdee.dpdns.org`，MCP 路径 `/mcp` |
-| VitePress 文档站 | `wrangler.docs.jsonc` | `duolingo-userinfo-reader-docs` | `docs.duoinfo.boomdee.dpdns.org` |
+| VitePress 文档站 | `wrangler.docs.jsonc` | `duolingo-userinfo-reader-docs` | `docs.duoinfo.boomdee.dpdns.org`（旧域名）与 `docs.duolingo-userinfo-reader-mcp.boomdee.dpdns.org`（指定新域名） |
 
-文档站先用 `pnpm docs:build` 输出到 `docs/.vitepress/dist`，然后作为 Cloudflare Worker Static Assets 发布。两个 Worker 均关闭 `workers.dev` 入口，以免产生额外公网地址。
+文档站先用 `pnpm docs:build` 输出到 `docs/.vitepress/dist`，然后作为 Cloudflare Worker Static Assets 发布。两个 Worker 均关闭 `workers.dev` 入口，以免产生额外公网地址。旧域名保留在同一个 `duolingo-userinfo-reader-docs` Worker 上，新域名作为同 Worker 的第二个 Custom Domain，不迁移或删除旧服务。
+
+文档变更由 `.github/workflows/deploy-docs.yml` 独立处理：`docs/**`、`wrangler.docs.jsonc` 或文档构建依赖变更推送到 `main` 时自动构建，也支持手动 `workflow_dispatch`。该工作流只执行文档 Worker 的 Wrangler 部署，不调用或覆盖 `wrangler.jsonc`，因此不会改变 MCP 应用 Worker 的 D1/R2/OAuth、Durable Object、变量、Secrets 或生产工作流。缺少 `CLOUDFLARE_API_TOKEN` 或 `CLOUDFLARE_ACCOUNT_ID` 时，构建仍会完成，但发布任务会明确跳过。
 
 ## Cloudflare 账户与域名前置条件
 
@@ -18,7 +20,7 @@
 Cloudflare Custom Domain 要求：
 
 1. 目标域名所在的 DNS zone 在该 Cloudflare 账户中处于 **Active** 状态，并且账户有权管理该 zone。
-2. `mcp.duoinfo.boomdee.dpdns.org` 和 `docs.duoinfo.boomdee.dpdns.org` 没有与 Worker 冲突的现有 DNS 记录（尤其是已有 CNAME）。
+2. `mcp.duoinfo.boomdee.dpdns.org`、`docs.duoinfo.boomdee.dpdns.org` 和 `docs.duolingo-userinfo-reader-mcp.boomdee.dpdns.org` 没有与 Worker 冲突的现有 DNS 记录（尤其是已有 CNAME）。
 3. DNS/证书配置由 Cloudflare Custom Domains/Wrangler 管理；部署后应等待证书就绪并验证两个 hostname。
 
 Cloudflare 会为 Worker 自定义域名创建 DNS 记录并签发证书。若域名并不属于该账户的有效 zone、已有冲突 CNAME，或 zone 未激活，部署可能失败。不要在确认 zone 所有权之前删除现有 DNS 记录；先检查现状并由域名所有者决定如何迁移。
@@ -31,13 +33,13 @@ Cloudflare 会为 Worker 自定义域名创建 DNS 记录并签发证书。若�
 2. 在本部署账户创建 KV namespace，并把其真实 ID 写入 `wrangler.jsonc` 的 `OAUTH_KV` binding，替换 `REPLACE_WITH_OAUTH_KV_NAMESPACE_ID`。
 3. 用 Wrangler 为 `duolingo-userinfo-reader-mcp` Worker 设置 `GITHUB_CLIENT_ID` 和 `GITHUB_CLIENT_SECRET` 两个 Worker secrets；不要将 secret 写入仓库、Wrangler `vars` 或 Actions 日志。
 4. 可选：在 Cloudflare Dashboard 的 **Workers & Pages → Overview → `duolingo-userinfo-reader-mcp` → Settings → Variables and Secrets → Add variable** 中，选择 **Text** 并配置 `RATE_LIMIT_PER_HOUR`（默认 `200`）和/或 `RATE_LIMIT_PER_UTC_DAY`（默认 `400`）。值需为 1–1,000,000 的正整数；未设置或非法值分别回退到代码默认值。保存后在 Dashboard 部署新版本。`wrangler.jsonc` 设置 `keep_vars: true`，让后续 Wrangler/GitHub Actions 部署保留 Dashboard 环境变量。详情见[双语认证说明](AUTHENTICATION.md)。
-5. 生产发布工作流会在部署任一 Worker 前，核对 `global_fetch_strictly_public` 标记、KV ID 格式、该 namespace 是否存在于当前 Cloudflare 账户、`ACCOUNT_QUOTA` SQLite Durable Object binding/migration，以及 MCP Worker 上两个 secret 名称是否存在。它只读取 secret 名称，不读取或输出值；缺配置时会停止，不会先部署文档站。可配置的配额变量不在仓库中预置，缺省时由代码启用 `200/400` 默认值。
+5. 应用生产发布工作流会在部署应用 Worker 前，核对 `global_fetch_strictly_public` 标记、KV ID 格式、该 namespace 是否存在于当前 Cloudflare 账户、`ACCOUNT_QUOTA` SQLite Durable Object binding/migration，以及 MCP Worker 上两个 secret 名称是否存在。它只读取 secret 名称，不读取或输出值；缺配置时会停止。文档专用工作流不执行这些应用前置检查，只发布独立文档 Worker。可配置的配额变量不在仓库中预置，缺省时由代码启用 `200/400` 默认值。
 
 GitHub OAuth Client ID/Client Secret 和 Cloudflare KV namespace ID 尚未写入仓库配置；项目所有者需要在批准生产发布前完成上述配置。GitHub OAuth callback 必须与上面的 URL 完全一致。
 
 ## 工作流保护
 
-文件：`.github/workflows/deploy.yml`
+应用文件：`.github/workflows/deploy.yml`；文档文件：`.github/workflows/deploy-docs.yml`
 
 - 只响应 `workflow_dispatch`，不会因 push、pull request 或定时任务自动部署。
 - 仅 `main` 分支可以部署。
@@ -45,6 +47,7 @@ GitHub OAuth Client ID/Client Secret 和 Cloudflare KV namespace ID 尚未写入
 - 部署前执行锁定依赖安装、TypeScript 检查、单元测试、VitePress 构建，以及 OAuth KV、账户配额 Durable Object/migration 的静态配置检查。
 - Wrangler 使用 Actions secrets 认证后，先核对远程 KV namespace 与 MCP Worker secrets；任何 OAuth 前置配置缺失都会在部署文档 Worker 或 MCP Worker 前终止。
 - 全部预检通过后，才依次部署文档 Worker 和 MCP Worker。
+- 文档工作流只构建并部署 `duolingo-userinfo-reader-docs`；缺少标准 Cloudflare secrets 时不会伪称已发布。
 
 ## GitHub Actions secrets 与本地登录
 
@@ -78,7 +81,7 @@ pnpm exec wrangler login
 3. 确认所有者已批准发布、目标 zone/记录前置条件已核实，并准备好立即完成 Cloudflare API Token 认证后，点击 **Run workflow**。
 4. 确认本次运行使用已配置的 `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ACCOUNT_ID` secrets；工作流不会要求设备码或浏览器批准。
 5. 检查 `Install locked dependencies`、`Run type checks and tests`、`Build VitePress documentation`、`Deploy documentation Worker` 和 `Deploy MCP Worker` 步骤。
-6. 部署完成后检查 `https://mcp.duoinfo.boomdee.dpdns.org/health`，再用 MCP Inspector 连接 `https://mcp.duoinfo.boomdee.dpdns.org/mcp`；打开 `https://docs.duoinfo.boomdee.dpdns.org/` 确认文档导航和页面。
+6. 部署完成后检查 `https://mcp.duoinfo.boomdee.dpdns.org/health`，再用 MCP Inspector 连接 `https://mcp.duoinfo.boomdee.dpdns.org/mcp`；打开 `https://docs.duolingo-userinfo-reader-mcp.boomdee.dpdns.org/` 和保留的 `https://docs.duoinfo.boomdee.dpdns.org/`，确认两个别名都指向同一文档站。
 
 工作流中的确认选项不能代替项目所有者对公开仓库和生产部署的最终批准。
 
