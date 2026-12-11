@@ -24,7 +24,7 @@ pnpm docs:build   # 构建静态文档到 docs/.vitepress/dist
 pnpm docs:preview # 预览 VitePress 构建结果
 ```
 
-MCP 本地地址默认是 `http://localhost:8787`，MCP endpoint 为 `/mcp`，健康检查为 `/health`。文档站开发服务默认是 `http://localhost:5173`。`/mcp` 需用 MCP Inspector 或兼容客户端访问；普通浏览器 GET 不是有效工具调用。
+本地 Worker 默认运行在 `http://localhost:8787`：MCP endpoint 为 `/mcp`，REST API 为 `/api/v1`，OpenAPI 描述为 `/api/v1/openapi.json`，健康检查为 `/health`。文档站开发服务默认是 `http://localhost:5173`。`/mcp` 需用 MCP Inspector 或兼容客户端访问；普通浏览器 GET 不是有效工具调用。
 
 ## 目录
 
@@ -38,10 +38,12 @@ test/                  上游解析、配额、API Key、REST 与输入约束测
 docs/                  VitePress Markdown 文档源文件
   .vitepress/config.ts VitePress 导航、侧边栏和站内搜索
   .vitepress/theme/    REST Playground Vue 组件
-wrangler.jsonc         MCP Worker 与 mcp.duoinfo... 自定义域名
-wrangler.docs.jsonc    VitePress 静态资源 Worker 与 docs.duoinfo... 域名
-.github/workflows/     只手动触发的双 Worker 部署 workflow
+wrangler.jsonc         MCP/REST Worker 与 mcp.duoinfo... 自定义域名
+wrangler.docs.jsonc    VitePress 静态资源 Worker，提供新旧两个文档域名
+.github/workflows/     应用手动部署与文档独立自动部署 workflow
 ```
+
+文档改动推送到 `main` 后，`deploy-docs.yml` 会单独构建并部署文档 Worker：新域名为 `docs.duolingo-userinfo-reader-mcp.boomdee.dpdns.org`，旧域名 `docs.duoinfo.boomdee.dpdns.org` 保留为别名。应用 Worker 的发布仍由 `deploy.yml` 手动触发，需明确选择 `deploy`；文档发布不会自动更新应用。
 
 `pnpm-workspace.yaml` 明确允许 `esbuild` 与 `workerd` 安装脚本（本地构建/模拟所需），并拒绝 `core-js-pure` 的安装脚本；新增可执行依赖时先审查来源和脚本，不要使用“批准全部”绕过。
 

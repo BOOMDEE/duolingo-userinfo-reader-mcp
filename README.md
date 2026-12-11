@@ -5,7 +5,7 @@
 
 [![Deploy to Cloudflare Workers](https://github.com/BOOMDEE/duolingo-userinfo-reader-mcp/actions/workflows/deploy.yml/badge.svg)](https://github.com/BOOMDEE/duolingo-userinfo-reader-mcp/actions/workflows/deploy.yml)
 [![MCP health](https://img.shields.io/website?url=https%3A%2F%2Fmcp.duoinfo.boomdee.dpdns.org%2Fhealth&label=MCP%20health)](https://mcp.duoinfo.boomdee.dpdns.org/health)
-[![Docs site](https://img.shields.io/website?url=https%3A%2F%2Fdocs.duoinfo.boomdee.dpdns.org%2F&label=Docs)](https://docs.duoinfo.boomdee.dpdns.org/)
+[![Docs site](https://img.shields.io/website?url=https%3A%2F%2Fdocs.duolingo-userinfo-reader-mcp.boomdee.dpdns.org%2F&label=Docs)](https://docs.duolingo-userinfo-reader-mcp.boomdee.dpdns.org/)
 [![License](https://img.shields.io/github/license/BOOMDEE/duolingo-userinfo-reader-mcp)](LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/BOOMDEE/duolingo-userinfo-reader-mcp)](https://github.com/BOOMDEE/duolingo-userinfo-reader-mcp/stargazers)
 [![GitHub forks](https://img.shields.io/github/forks/BOOMDEE/duolingo-userinfo-reader-mcp)](https://github.com/BOOMDEE/duolingo-userinfo-reader-mcp/forks)
@@ -25,16 +25,17 @@
 | --- | --- |
 | MCP | [`https://mcp.duoinfo.boomdee.dpdns.org/mcp`](https://mcp.duoinfo.boomdee.dpdns.org/mcp) |
 | REST API | [`https://mcp.duoinfo.boomdee.dpdns.org/api/v1`](https://mcp.duoinfo.boomdee.dpdns.org/api/v1) |
-| REST Playground | [`https://docs.duoinfo.boomdee.dpdns.org/PLAYGROUND`](https://docs.duoinfo.boomdee.dpdns.org/PLAYGROUND) |
+| REST Playground | [`https://docs.duolingo-userinfo-reader-mcp.boomdee.dpdns.org/PLAYGROUND`](https://docs.duolingo-userinfo-reader-mcp.boomdee.dpdns.org/PLAYGROUND) |
 | OpenAPI | [`https://mcp.duoinfo.boomdee.dpdns.org/api/v1/openapi.json`](https://mcp.duoinfo.boomdee.dpdns.org/api/v1/openapi.json) |
 | 健康检查 | [`https://mcp.duoinfo.boomdee.dpdns.org/health`](https://mcp.duoinfo.boomdee.dpdns.org/health) |
-| 文档 | [`https://docs.duoinfo.boomdee.dpdns.org/`](https://docs.duoinfo.boomdee.dpdns.org/) |
+| 文档新域名 | [`https://docs.duolingo-userinfo-reader-mcp.boomdee.dpdns.org/`](https://docs.duolingo-userinfo-reader-mcp.boomdee.dpdns.org/) |
+| 文档旧域名（保留别名） | [`https://docs.duoinfo.boomdee.dpdns.org/`](https://docs.duoinfo.boomdee.dpdns.org/) |
 
 ### 功能
 
 - `/mcp` 强制本服务签发的 OAuth 身份认证和每个 MCP 客户端的授权同意；`mcp:read` 是服务 scope，GitHub OAuth 不申请额外 GitHub scopes。
 - REST 查询使用账户创建的 API Key；Key 只用于 REST，不适用于 `/mcp`。每个账户最多 10 个有效 Key，完整 Key 只显示一次。
-- 每个 GitHub 账户的 MCP/REST 查询默认每小时最多 200 次、每 UTC 日最多 400 次；部署者可在 Cloudflare Worker **Settings → Variables and Secrets** 中调整，未设置时采用代码默认值。
+- 每个 GitHub 账户的 MCP/REST 查询默认每 UTC 小时最多 200 次、每 UTC 日最多 400 次；部署者可在 Cloudflare Worker **Settings → Variables and Secrets** 中调整，未设置时采用代码默认值。
 - 按明确提供的用户名读取单个或批量公开资料；无固定批量人数上限，最多 3 个并发请求并保持输入顺序。
 - 提供用户资料、批量查询、XP/连续打卡比较、学习统计、课程和成就六个 MCP 工具。
 - 返回结构化 JSON；每批请求体最多 64 KiB、最长 120 秒、上游总响应预算 8 MiB、单次查询 10 秒，并安全处理上游错误。
@@ -47,7 +48,7 @@
 - `GET /api/v1/openapi.json`：获取 OpenAPI 3.1 描述。
 - 通过服务 OAuth token 管理 API Key：`GET` / `POST /mcp/v1/api-keys`、`DELETE /mcp/v1/api-keys/{id}`。该管理端点需要本服务 `mcp:read` scope，不使用 GitHub scopes。
 
-打开[内嵌 Playground](https://docs.duoinfo.boomdee.dpdns.org/PLAYGROUND)创建 Key 并试用。命令行示例：
+打开[内嵌 Playground](https://docs.duolingo-userinfo-reader-mcp.boomdee.dpdns.org/PLAYGROUND)创建 Key 并试用；旧域名仍可访问同一页面。命令行示例：
 
 ```sh
 curl -H "Authorization: Bearer $API_KEY" \
@@ -76,7 +77,7 @@ pnpm docs:build
 pnpm dev
 ```
 
-本地 MCP 地址为 `http://localhost:8787/mcp`，健康检查为 `http://localhost:8787/health`；运行 `pnpm docs:dev` 可启动 VitePress。生产部署由 GitHub Actions 手动触发：选择 `main` 分支并明确选择 `deploy`。发布 OAuth 版本前必须按[认证说明](docs/AUTHENTICATION.md)创建 GitHub OAuth App、设置精确回调 URL、配置 `OAUTH_KV` namespace ID 和两个 Worker secrets；工作流会在部署任何 Worker 前预检这些配置。GitHub Actions 使用仓库 secrets `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ACCOUNT_ID`，不在日志中进行交互式登录；本地 Wrangler 仍可使用 `pnpm exec wrangler login`。账户配额使用跨实例共享 Durable Object；Cloudflare Dashboard 可选变量为 `RATE_LIMIT_PER_HOUR` 和 `RATE_LIMIT_PER_UTC_DAY`，缺省为 200/400。
+本地 MCP 地址为 `http://localhost:8787/mcp`，健康检查为 `http://localhost:8787/health`；运行 `pnpm docs:dev` 可启动 VitePress。应用 Worker 的生产部署由 GitHub Actions 手动触发：选择 `main` 分支并明确选择 `deploy`。文档相关改动由独立 workflow 自动发布到文档 Worker，不会自动部署应用 Worker。发布应用前须按[认证说明](docs/AUTHENTICATION.md)创建 GitHub OAuth App、设置精确回调 URL、确认 `OAUTH_KV` namespace ID 属于目标 Cloudflare 账户，并配置两个 Worker secrets；应用工作流会在部署前预检这些配置。GitHub Actions 使用仓库 secrets `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ACCOUNT_ID`；本地 Wrangler 可使用 `pnpm exec wrangler login`。账户配额使用跨实例共享 Durable Object，Dashboard 可选变量为 `RATE_LIMIT_PER_HOUR` 和 `RATE_LIMIT_PER_UTC_DAY`，缺省为 200/400。
 
 部署工作流要求配置 `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ACCOUNT_ID` 两个 GitHub Actions secrets；Token 只作为 secret 注入，不应写入仓库或日志。本地开发或手动 Wrangler 操作可运行 `pnpm exec wrangler login`。详细步骤见[部署说明](docs/DEPLOYMENT.md)。
 
@@ -96,16 +97,17 @@ An MCP server for looking up public Duolingo profiles by explicitly supplied use
 | --- | --- |
 | MCP | [`https://mcp.duoinfo.boomdee.dpdns.org/mcp`](https://mcp.duoinfo.boomdee.dpdns.org/mcp) |
 | REST API | [`https://mcp.duoinfo.boomdee.dpdns.org/api/v1`](https://mcp.duoinfo.boomdee.dpdns.org/api/v1) |
-| REST Playground | [`https://docs.duoinfo.boomdee.dpdns.org/PLAYGROUND`](https://docs.duoinfo.boomdee.dpdns.org/PLAYGROUND) |
+| REST Playground | [`https://docs.duolingo-userinfo-reader-mcp.boomdee.dpdns.org/PLAYGROUND`](https://docs.duolingo-userinfo-reader-mcp.boomdee.dpdns.org/PLAYGROUND) |
 | OpenAPI | [`https://mcp.duoinfo.boomdee.dpdns.org/api/v1/openapi.json`](https://mcp.duoinfo.boomdee.dpdns.org/api/v1/openapi.json) |
 | Health check | [`https://mcp.duoinfo.boomdee.dpdns.org/health`](https://mcp.duoinfo.boomdee.dpdns.org/health) |
-| Documentation | [`https://docs.duoinfo.boomdee.dpdns.org/`](https://docs.duoinfo.boomdee.dpdns.org/) |
+| Documentation (new hostname) | [`https://docs.duolingo-userinfo-reader-mcp.boomdee.dpdns.org/`](https://docs.duolingo-userinfo-reader-mcp.boomdee.dpdns.org/) |
+| Documentation (retained alias) | [`https://docs.duoinfo.boomdee.dpdns.org/`](https://docs.duoinfo.boomdee.dpdns.org/) |
 
 ### Features
 
 - `/mcp` requires a service-issued OAuth token and consent for each MCP client. `mcp:read` is a service scope; GitHub OAuth requests no extra GitHub scopes.
 - REST lookups use account-created API keys, which do not work with `/mcp`. Each account can have up to 10 active keys; a full key is shown only once.
-- Each GitHub account defaults to 200 MCP/REST lookups per hour and 400 per UTC day. Deployers can adjust these values in the Cloudflare Worker **Settings → Variables and Secrets**; unset variables use the code defaults.
+- Each GitHub account defaults to 200 MCP/REST lookups per UTC hour and 400 per UTC day. Deployers can adjust these values in the Cloudflare Worker **Settings → Variables and Secrets**; unset variables use the code defaults.
 - Look up single profiles or batches of explicitly supplied usernames, with no fixed per-batch user-count ceiling. At most three upstream requests run concurrently, and results preserve input order.
 - Six MCP tools for profile lookup, batch lookup, XP/streak comparison, learning statistics, courses, and achievements.
 - Structured JSON responses, username validation, a 64 KiB MCP request-body limit, a 120-second batch deadline, an 8 MiB aggregate upstream-response budget, a 10-second per-user timeout, and safe upstream error handling.
@@ -117,7 +119,7 @@ An MCP server for looking up public Duolingo profiles by explicitly supplied use
 - `GET /api/v1/openapi.json` serves the OpenAPI 3.1 description.
 - Manage keys with a service OAuth token at `GET` / `POST /mcp/v1/api-keys` and `DELETE /mcp/v1/api-keys/{id}`. This management API uses the service's `mcp:read` scope and does not request GitHub scopes.
 
-Create a key and try the [embedded Playground](https://docs.duoinfo.boomdee.dpdns.org/PLAYGROUND). Example:
+Create a key and try the [embedded Playground](https://docs.duolingo-userinfo-reader-mcp.boomdee.dpdns.org/PLAYGROUND); the previous docs hostname remains an alias. Example:
 
 ```sh
 curl -H "Authorization: Bearer $API_KEY" \
@@ -146,7 +148,7 @@ pnpm docs:build
 pnpm dev
 ```
 
-The local MCP endpoint is `http://localhost:8787/mcp`; its health endpoint is `http://localhost:8787/health`. Run `pnpm docs:dev` to start VitePress. Production deployment is a manual GitHub Actions workflow: select the `main` branch and explicitly choose `deploy`. Before releasing the OAuth version, create a GitHub OAuth App, set its exact callback URL, configure the `OAUTH_KV` namespace ID, and set both Worker secrets as described in the [authentication guide](docs/AUTHENTICATION.md). The workflow preflights these requirements before deploying either Worker. Shared Durable Objects enforce the per-account quotas; optional Cloudflare Dashboard variables are `RATE_LIMIT_PER_HOUR` and `RATE_LIMIT_PER_UTC_DAY`, defaulting to 200/400.
+The local MCP endpoint is `http://localhost:8787/mcp`; its health endpoint is `http://localhost:8787/health`. Run `pnpm docs:dev` to start VitePress. The application Worker uses a manual GitHub Actions deployment: select `main` and explicitly choose `deploy`. Documentation changes use a separate workflow that automatically publishes only the docs Worker. Before releasing the application, create a GitHub OAuth App, set its exact callback URL, verify that the configured `OAUTH_KV` namespace belongs to the target Cloudflare account, and set both Worker secrets as described in the [authentication guide](docs/AUTHENTICATION.md). The application workflow preflights these requirements before deploying. Shared Durable Objects enforce the per-account quotas; optional Cloudflare Dashboard variables are `RATE_LIMIT_PER_HOUR` and `RATE_LIMIT_PER_UTC_DAY`, defaulting to 200/400.
 
 The workflow expects the GitHub Actions secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`; the token is injected as a secret and must never be committed or printed. For local development or manual Wrangler operations, use `pnpm exec wrangler login`. See the [deployment guide](docs/DEPLOYMENT.md) for details.
 

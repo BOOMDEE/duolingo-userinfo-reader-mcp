@@ -18,6 +18,8 @@ https://mcp.duoinfo.boomdee.dpdns.org/health
 
 `/mcp` 需要本服务签发的 OAuth 2.1 Bearer token。客户端应先读取受保护资源 metadata，再按 OAuth 流程完成 GitHub 登录和每客户端同意；普通浏览器直接打开 `/mcp` 不是工具调用方式。详细流程见 [OAuth 身份认证](AUTHENTICATION)。
 
+REST 用户资料查询使用账户创建的 API Key，Key 只能调用 REST，不能代替 `/mcp` 的 OAuth。可在[内嵌 REST Playground](PLAYGROUND)通过 GitHub 登录创建、列出或撤销 Key，并试用单查和批查；OpenAPI 描述位于 `https://mcp.duoinfo.boomdee.dpdns.org/api/v1/openapi.json`。
+
 ## 2. 选择工具
 
 所有查询都要求调用者明确提供 Duolingo 用户名；服务不提供邮箱反查、模糊搜索或用户名枚举。
@@ -35,7 +37,7 @@ https://mcp.duoinfo.boomdee.dpdns.org/health
 
 单查和批查结果包含白名单 `profile`，并可能包含完整解析上游 JSON 的 `rawData`。`rawData` 不脱敏，可能含邮箱、电话、课堂或内部字段；请按敏感数据处理。字段白名单见 [数据字段与过滤规则](DATA-FIELDS)，使用边界见 [隐私与安全](SECURITY)。
 
-批量没有固定用户名数量上限，但仍受 64 KiB 请求体、最多 3 个并发上游请求、单项 10 秒、整批 120 秒、单响应 1 MiB 和整批 8 MiB 响应预算约束。每个已认证 GitHub 账户默认每 UTC 小时 200 次、每天 400 次 `/mcp` 请求。
+批量没有固定用户名数量上限，但仍受 64 KiB 请求体、最多 3 个并发上游请求、单项 10 秒、整批 120 秒、单响应 1 MiB 和整批 8 MiB 响应预算约束。每个已认证 GitHub 账户的 MCP 与 REST 资料查询共享配额：默认每 UTC 小时 200 次、每 UTC 日 400 次，可配置。每个 MCP HTTP 请求以及每个 REST 单查或批查各计 1 次。
 
 ## 4. 本地运行
 
@@ -67,7 +69,7 @@ VitePress 构建产物位于 `docs/.vitepress/dist`。
 https://docs.duolingo-userinfo-reader-mcp.boomdee.dpdns.org
 ```
 
-旧域名 `https://docs.duoinfo.boomdee.dpdns.org` 保留为同一文档 Worker 的别名。工作流需要仓库已有的 `CLOUDFLARE_API_TOKEN` 和 `CLOUDFLARE_ACCOUNT_ID`；缺少时会保留构建结果并明确跳过部署。
+旧域名 `https://docs.duoinfo.boomdee.dpdns.org` 保留为同一文档 Worker 的别名。文档更新工作流会在相关文件推送到 `main` 时自动运行，也可手动触发；它只部署文档 Worker。工作流需要仓库已有的 `CLOUDFLARE_API_TOKEN` 和 `CLOUDFLARE_ACCOUNT_ID`；缺少时会保留构建结果并明确跳过部署。
 
 ## 6. 参与开发
 
