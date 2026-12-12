@@ -7,10 +7,12 @@ export const usernameSchema = z
   .trim()
   .min(1, "Username must not be empty.")
   .max(50, "Username must be 50 characters or fewer.")
-  .regex(
-    USERNAME_PATTERN,
-    "Use a Duolingo username only; email addresses and other lookup keys are not accepted.",
-  );
+  // Keep Unicode-aware enforcement on the server without advertising a
+  // Unicode-property regex that some MCP clients cannot import.
+  .refine((username) => USERNAME_PATTERN.test(username), {
+    message: "Use a Duolingo username only; email addresses and other lookup keys are not accepted.",
+  })
+  .describe("A Duolingo username using letters, numbers, underscores, dots, or hyphens; not an email address.");
 
 export const usernameListSchema = z
   .array(usernameSchema)
