@@ -70,6 +70,12 @@ jobs:
           node - <<'NODE'
           const fs = require('node:fs');
           const config = JSON.parse(fs.readFileSync('wrangler.jsonc', 'utf8'));
+          const configuredAccountId = String(config.account_id ?? '').trim().toLowerCase();
+          const deploymentAccountId = String(process.env.CLOUDFLARE_ACCOUNT_ID ?? '').trim().toLowerCase();
+          if (!configuredAccountId || configuredAccountId !== deploymentAccountId) {
+            console.error('The wrangler.jsonc account_id must match CLOUDFLARE_ACCOUNT_ID.');
+            process.exit(1);
+          }
           const binding = config.kv_namespaces?.find((item) => item.binding === 'OAUTH_KV');
           if (!binding || !/^[a-f0-9]{32}$/i.test(binding.id)) {
             console.error('Configure OAUTH_KV in wrangler.jsonc with the 32-character ID of the production KV namespace.');
@@ -77,6 +83,17 @@ jobs:
           }
           if (!config.compatibility_flags?.includes('global_fetch_strictly_public')) {
             console.error('Enable global_fetch_strictly_public for Client ID Metadata Document validation.');
+            process.exit(1);
+          }
+          if (!config.compatibility_flags?.includes('fetch_redirect_error')) {
+            console.error('Enable fetch_redirect_error: GitHub OAuth requests must fail closed on redirects.');
+            process.exit(1);
+          }
+          const productionDomain = 'mcp.duoinfo.boomdee.dpdns.org';
+          const hasProductionDomain = config.routes?.some((route) =>
+            route.custom_domain === true && route.pattern === productionDomain);
+          if (config.workers_dev !== false || !hasProductionDomain) {
+            console.error(`Configure the production custom domain ${productionDomain} and keep workers_dev disabled.`);
             process.exit(1);
           }
           const quotaBinding = config.durable_objects?.bindings?.find((item) =>
@@ -95,7 +112,7 @@ jobs:
             console.error('Configure the API_KEY_STORE Durable Object binding and SQLite migration before deployment.');
             process.exit(1);
           }
-          console.log('OAuth KV, account quota, and API key storage bindings are structurally valid.');
+          console.log('OAuth callback compatibility, production account/domain, KV, quota, and API key bindings are valid.');
           NODE
 
       - name: Verify production OAuth KV namespace and Worker secrets

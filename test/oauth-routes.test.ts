@@ -199,12 +199,14 @@ describe("handleOAuthRoute", () => {
       const url = String(input);
       if (url === "https://github.com/login/oauth/access_token") {
         expect(init?.method).toBe("POST");
+        expect(init?.redirect).toBe("error");
         expect(String(init?.body)).toContain("code_verifier=");
         return new Response(JSON.stringify({ access_token: "test-upstream-token" }), {
           headers: { "content-type": "application/json" },
         });
       }
       expect(url).toBe("https://api.github.com/user");
+      expect(init?.redirect).toBe("error");
       expect(new Headers(init?.headers).get("authorization")).toBe("Bearer test-upstream-token");
       return new Response(JSON.stringify({ id: 123456 }), {
         headers: { "content-type": "application/json" },
@@ -226,6 +228,33 @@ describe("handleOAuthRoute", () => {
       scope: [GITHUB_REQUIRED_SCOPE],
     });
     expect(JSON.stringify(completion)).not.toContain("test-upstream-token");
+  });
+
+  it("does not call GitHub when the OAuth provider rejects the callback transaction", async () => {
+    const stateFailure = new Error("invalid upstream state");
+    const oauth = makeOAuth({
+      finishUpstream: vi.fn(async () => {
+        throw stateFailure;
+      }),
+    });
+    const errors = {
+      ...oauthErrors(),
+      isAuthorizationError: (error: unknown): error is AuthorizationError =>
+        error === stateFailure,
+    };
+    const fetchImpl = vi.fn() as unknown as typeof fetch;
+    const response = await handleOAuthRoute(
+      new Request(`https://mcp.example${GITHUB_CALLBACK_PATH}?code=temporary-code&state=invalid`),
+      env,
+      oauth,
+      errors,
+      fetchImpl,
+    );
+
+    expect(response.status).toBe(400);
+    expect(await response.text()).toContain("expired or is invalid");
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(oauth.completeAuthorization).not.toHaveBeenCalled();
   });
 
   it("returns a safe client error when the callback has no code", async () => {
