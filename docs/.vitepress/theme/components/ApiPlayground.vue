@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
+import ThreeUiDotBorderButton from "./ThreeUiDotBorderButton.vue";
 
 type KeyMeta = { id: string; name: string; prefix?: string; createdAt?: string };
 type JsonValue = unknown;
@@ -211,7 +212,7 @@ onMounted(async () => { readToken(); if (typeof window !== "undefined" && new UR
     <div class="pg-header"><div><p class="eyebrow">REST API · MCP tools</p><h2>Duolingo Userinfo Playground</h2><p class="muted">选择一个入口继续。VoidID 只提供可选的身份验证；GitHub OAuth 才是本服务 API Key 管理与 REST 调试的登录路径。</p><p v-if="voididIdentity" class="identity">{{ voididIdentity.name || voididIdentity.email || "VoidID 用户" }}<span v-if="voididIdentity.email"> · {{ voididIdentity.email }}</span></p></div></div>
     <div class="auth-panel" aria-labelledby="auth-title">
       <div><p class="auth-kicker">PLAYGROUND ACCESS</p><h3 id="auth-title">登录以管理 API Key</h3><p class="hint">GitHub OAuth 始终可用。VoidID 是可选入口，不会替代本服务的 GitHub 认证，也不会授予 REST 或 MCP 权限。</p></div>
-      <div class="auth-actions"><span v-if="isLoggedIn" class="status" role="status">GitHub 已连接</span><span v-if="voididIdentity" class="status voidid-status" role="status">VoidID 已验证</span><button v-if="isVoidIdConfigured && !voididIdentity" class="voidid" :disabled="voididBusy" @click="connectVoidId">{{ voididBusy ? "VoidID 连接中…" : "使用 VoidID" }}</button><button v-if="!isLoggedIn" class="primary" :disabled="oauthBusy" @click="connectGitHub">{{ oauthBusy ? "连接中…" : "继续使用 GitHub" }}</button><button v-else class="secondary" @click="logout">退出</button></div>
+      <div class="auth-actions"><span v-if="isLoggedIn" class="status" role="status">GitHub 已连接</span><span v-if="voididIdentity" class="status voidid-status" role="status">VoidID 已验证</span><ThreeUiDotBorderButton v-if="isVoidIdConfigured && !voididIdentity" variant="neutral" :disabled="voididBusy" @click="connectVoidId">{{ voididBusy ? "VoidID 连接中…" : "使用 VoidID" }}</ThreeUiDotBorderButton><ThreeUiDotBorderButton v-if="!isLoggedIn" variant="brand" :disabled="oauthBusy" @click="connectGitHub">{{ oauthBusy ? "连接中…" : "继续使用 GitHub" }}</ThreeUiDotBorderButton><button v-else class="secondary" @click="logout">退出</button></div>
     </div>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <div class="grid">
