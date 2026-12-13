@@ -128,6 +128,19 @@ Batch resource limits and account request quotas are independent, and neither is
 
 Production deployment is started manually in GitHub Actions, with `deploy` selected explicitly. The workflow uses the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets and does not perform interactive Cloudflare login.
 
+## Optional VoidID identity enhancement
+
+The documentation Playground may expose an optional VoidID button when both build-time variables are configured:
+
+```sh
+VITE_VOIDID_CLIENT_ID=the-client-id
+VITE_VOIDID_REDIRECT_URI=https://docs.example.test/PLAYGROUND
+```
+
+The client reads the live discovery document from `https://account.boomdee.dpdns.org/api/auth/.well-known/openid-configuration` at runtime, uses authorization-code + PKCE S256 with scopes `openid profile email`, and requires an exact redirect URI match. Configure the client only through the VoidID administrator; do not dynamically register clients from the browser and do not commit secrets. The browser does not persist the VoidID access token. VoidID is an optional identity enhancement only: GitHub OAuth remains visible and usable for this service's `/mcp` token and API-key management. If VoidID is missing, misconfigured, or unavailable, the Playground reports a lightweight message and keeps GitHub available. No automatic email linking, account merge, subject remapping, or data migration is implemented.
+
+The first-party client ID, exact production callback URI, and approved account mapping are still deployment decisions. A maintainer must register the client through the configured `VOIDID_ADMIN_EMAIL` administrator and provide the final values through the docs build environment before enabling the button.
+
 ## Protocol and platform references
 
 - [MCP Authorization — 2026-07-28 specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization)

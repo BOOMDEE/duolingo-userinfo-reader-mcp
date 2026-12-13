@@ -4,10 +4,13 @@
 
 ## 中文
 
-在上方 Playground 中先连接 GitHub，再创建 API Key 并测试单查或批查。OAuth access token 只保存在当前浏览器标签页的 `sessionStorage`；新建的 API Key 只在页面内存中显示一次，刷新后不会保留。
+在上方 Playground 中可先使用配置好的 VoidID 做身份验证，也始终可以连接 GitHub 创建 API Key 并测试单查或批查。GitHub OAuth access token 只保存在当前浏览器标签页的 `sessionStorage`；VoidID access token 不持久化；新建的 API Key 只在页面内存中显示一次，刷新后不会保留。
 
 ### 认证方式
 
+- VoidID 是可选的浏览器端 OpenID Connect 增强身份入口。它只在文档站构建时同时配置 `VITE_VOIDID_CLIENT_ID` 与 `VITE_VOIDID_REDIRECT_URI` 后显示，运行时优先读取 `https://account.boomdee.dpdns.org/api/auth/.well-known/openid-configuration`，使用 authorization-code + PKCE S256 和 `openid profile email`。回调 URI 必须与 VoidID 管理员登记值精确一致。
+- VoidID 未配置、discovery/token/userinfo 失败或浏览器跨源策略阻止请求时，页面显示轻量提示并保留 GitHub 按钮；不会阻止应用启动，也不会隐藏或替代 GitHub。
+- VoidID 目前只提供本页面的身份增强展示，不自动创建、合并或迁移账户，也不把 VoidID 身份映射到现有 GitHub subject；API Key 管理和 `/mcp` 仍使用本服务签发的 GitHub OAuth token。
 - `/mcp` 始终要求本服务签发的 OAuth access token；API Key 不能调用 MCP。
 - Key 管理使用 OAuth access token 和本服务 scope `mcp:read`。这是服务自己的权限范围，不是 GitHub OAuth scope；GitHub OAuth App 不申请额外 GitHub scopes。
 - API Key 只用于 REST 用户资料查询。每个账户最多有 10 个有效 Key；撤销后立即失效。
@@ -87,7 +90,9 @@ curl -sS -X POST \
 
 ## English
 
-Use the playground above to sign in with GitHub, create an API key, and try single or batch lookups. OAuth access tokens stay in the current tab's `sessionStorage`; a newly created API key is shown once in page memory and is not retained after refresh.
+Use the playground above for optional VoidID identity verification when configured, or sign in with GitHub (always available) to create an API key and try single or batch lookups. OAuth access tokens stay in the current tab's `sessionStorage`; a newly created API key is shown once in page memory and is not retained after refresh.
+
+VoidID is an optional browser-side OpenID Connect enhancement. It is shown only when the docs build has both `VITE_VOIDID_CLIENT_ID` and the exact `VITE_VOIDID_REDIRECT_URI`; discovery is read at runtime from `https://account.boomdee.dpdns.org/api/auth/.well-known/openid-configuration`, using authorization-code + PKCE S256 and `openid profile email`. If VoidID is unconfigured or unavailable, a lightweight error leaves GitHub sign-in visible and usable. VoidID does not merge or migrate accounts and does not replace the service-issued GitHub OAuth token used by `/mcp` and API-key management.
 
 `/mcp` always requires a service-issued OAuth access token; API keys do not work for MCP. Key management uses the OAuth token and the service's `mcp:read` scope. That is a service scope, not a GitHub OAuth scope: the GitHub OAuth App requests no additional GitHub scopes. API keys authorize REST profile lookups only. Each account can have up to 10 active keys; revocation takes effect immediately.
 
