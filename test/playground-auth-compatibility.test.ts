@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest";
+// The repository intentionally does not include @types/node; Vitest still executes these built-ins.
+// @ts-expect-error Node built-in typings are not part of this browser/Worker project.
+import { readFileSync } from "node:fs";
+// @ts-expect-error Node built-in typings are not part of this browser/Worker project.
+import { resolve } from "node:path";
+
+const source = readFileSync(
+  resolve(process.cwd(), "docs/.vitepress/theme/components/ApiPlayground.vue"),
+  "utf8",
+);
+
+function functionBody(name: string, nextName: string): string {
+  const start = source.indexOf(`function ${name}`);
+  const end = source.indexOf(`function ${nextName}`, start + 1);
+  expect(start).toBeGreaterThanOrEqual(0);
+  expect(end).toBeGreaterThan(start);
+  return source.slice(start, end);
+}
+
+describe("Playground optional VoidID authentication compatibility", () => {
+  it("keeps VoidID transaction storage separate from the existing GitHub session", () => {
+    expect(source).toContain('const TOKEN_KEY = "duo.oauth.access_token";');
+    expect(source).toContain('const VOIDID_STATE_KEY = "duo.voidid.state";');
+    expect(source).toContain('const VOIDID_VERIFIER_KEY = "duo.voidid.verifier";');
+    expect(source).toContain('const VOIDID_NONCE_KEY = "duo.voidid.nonce";');
+    expect(source).toContain('const VOIDID_REDIRECT_KEY = "duo.voidid.redirect";');
+    expect(source).not.toContain('sessionStorage.clear()');
+
+    const connectVoidId = functionBody("connectVoidId", "connectGitHub");
+    expect(connectVoidId).not.toContain("TOKEN_KEY");
+    expect(connectVoidId).not.toContain("removeItem");
+    expect(connectVoidId).toContain("sessionStorage.setItem(VOIDID_STATE_KEY");
+    expect(connectVoidId).toContain("sessionStorage.setItem(VOIDID_VERIFIER_KEY");
+    expect(connectVoidId).toContain("sessionStorage.setItem(VOIDID_NONCE_KEY");
+  });
+
+  it("preserves the GitHub token on VoidID state, provider, PKCE, userinfo, or cancellation failures", () => {
+    const callback = functionBody("handleVoidIdCallback", "handleCallback");
+    expect(callback).toContain("if (!code || !state || !sessionStorage.getItem(VOIDID_STATE_KEY)) return false;");
+    expect(callback).toContain("if (state !== expectedState || !verifier || !nonce");
+    expect(callback).toContain("code_verifier: verifier");
+    expect(callback).toContain("if (!profileResponse.ok || typeof profile.sub !== \"string\")");
+    expect(callback).toContain("setError(e instanceof Error ? `VoidID 登录失败，仍可使用 GitHub：${e.message}`");
+    expect(callback).not.toContain("TOKEN_KEY");
+    expect(callback).not.toContain("accessToken.value = \"\"");
+    expect(callback).not.toContain("sessionStorage.clear");
+
+    const mounted = source.slice(source.indexOf("onMounted("));
+    expect(mounted).toContain("if (!(await handleVoidIdCallback())) await handleCallback();");
+    expect(mounted).not.toContain("logout()");
+  });
+
+  it("clears only VoidID one-time transaction values after success and keeps legacy GitHub OAuth usable", () => {
+    const callback = functionBody("handleVoidIdCallback", "handleCallback");
+    const cleanup = callback.slice(callback.indexOf("[VOIDID_STATE_KEY"));
+    expect(cleanup).toContain("VOIDID_STATE_KEY");
+    expect(cleanup).toContain("VOIDID_VERIFIER_KEY");
+    expect(cleanup).toContain("VOIDID_NONCE_KEY");
+    expect(cleanup).toContain("VOIDID_REDIRECT_KEY");
+    expect(cleanup).not.toContain("TOKEN_KEY");
+    expect(cleanup).not.toContain("[STATE_KEY");
+    expect(cleanup).not.toContain("[VERIFIER_KEY");
+    expect(cleanup).not.toContain("duo.oauth.client_id");
+
+    const template = source.slice(source.indexOf("<template>"));
+    expect(template).toContain('v-if="!isLoggedIn"');
+    expect(template).toContain("继续使用 GitHub");
+    expect(source).toContain("async function connectGitHub()");
+    expect(source).toContain("async function handleCallback()");
+  });
+
+  it("documents the explicit user logout boundary rather than treating OIDC as logout", () => {
+    const mounted = source.slice(source.indexOf("onMounted("));
+    const logout = source.slice(source.indexOf("function logout"), source.indexOf("async function copyKey"));
+    expect(mounted).not.toContain("logout()");
+    expect(logout).toContain("TOKEN_KEY");
+    expect(logout).toContain("voididIdentity.value = null");
+    expect(source).toContain('@click="logout"');
+  });
+});
