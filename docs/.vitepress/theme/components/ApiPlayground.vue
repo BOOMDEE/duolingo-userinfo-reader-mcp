@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import ThreeUiDotBorderButton from "./ThreeUiDotBorderButton.vue";
+import { verifyVoidIdIdToken } from "../../../../src/voidid-oidc";
 
 type KeyMeta = { id: string; name: string; prefix?: string; createdAt?: string };
 type JsonValue = unknown;
@@ -76,8 +77,11 @@ async function discoverVoidId() {
   const authorization = typeof metadata.authorization_endpoint === "string" ? metadata.authorization_endpoint : "";
   const token = typeof metadata.token_endpoint === "string" ? metadata.token_endpoint : "";
   const userinfo = typeof metadata.userinfo_endpoint === "string" ? metadata.userinfo_endpoint : "";
-  if (!authorization || !token || !userinfo) throw new Error("VoidID discovery 缺少必要 endpoint");
-  return { authorization, token, userinfo };
+  const issuer = typeof metadata.issuer === "string" ? metadata.issuer : "";
+  const jwks_uri = typeof metadata.jwks_uri === "string" ? metadata.jwks_uri : "";
+  if (!authorization || !token || !userinfo || !issuer || !jwks_uri) throw new Error("VoidID discovery 缺少必要 endpoint 或 jwks_uri");
+  if (issuer !== VOIDID_ISSUER) throw new Error("VoidID discovery issuer 校验失败");
+  return { authorization, token, userinfo, issuer, jwks_uri };
 }
 async function connectVoidId() {
   if (typeof window === "undefined" || !isVoidIdConfigured.value) return;
@@ -152,7 +156,8 @@ async function handleVoidIdCallback() {
     const metadata = await discoverVoidId();
     const response = await fetch(metadata.token, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" }, body: new URLSearchParams({ grant_type: "authorization_code", code, client_id: VOIDID_CLIENT_ID, redirect_uri: redirectUri, code_verifier: verifier }).toString() });
     const payload = await response.json() as Record<string, unknown>;
-    if (!response.ok || typeof payload.access_token !== "string") throw new Error("VoidID token 响应无效");
+    if (!response.ok || typeof payload.access_token !== "string" || typeof payload.id_token !== "string") throw new Error("VoidID token 响应无效");
+    await verifyVoidIdIdToken(payload.id_token, metadata, VOIDID_CLIENT_ID, nonce);
     const profileResponse = await fetch(metadata.userinfo, { headers: { Accept: "application/json", Authorization: `Bearer ${payload.access_token}` } });
     const profile = await profileResponse.json() as Record<string, unknown>;
     if (!profileResponse.ok || typeof profile.sub !== "string") throw new Error("VoidID userinfo 响应无效");
