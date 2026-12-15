@@ -48,6 +48,12 @@ describe("verifyVoidIdIdToken", () => {
     await expect(verifyVoidIdIdToken(token, discovery, clientId, nonce)).rejects.toThrow(/nonce/);
   });
 
+  it("rejects a signed token with no nonce claim", async () => {
+    await setup();
+    const token = await signedToken(trusted, { nonce: undefined });
+    await expect(verifyVoidIdIdToken(token, discovery, clientId, nonce)).rejects.toThrow(/nonce/);
+  });
+
   it("fails closed for a missing token", async () => {
     await setup();
     await expect(verifyVoidIdIdToken(undefined, discovery, clientId, nonce)).rejects.toThrow();
