@@ -81,6 +81,13 @@ async function discoverVoidId() {
   const jwks_uri = typeof metadata.jwks_uri === "string" ? metadata.jwks_uri : "";
   if (!authorization || !token || !userinfo || !issuer || !jwks_uri) throw new Error("VoidID discovery 缺少必要 endpoint 或 jwks_uri");
   if (issuer !== VOIDID_ISSUER) throw new Error("VoidID discovery issuer 校验失败");
+  const issuerOrigin = new URL(issuer).origin;
+  for (const endpoint of [authorization, token, userinfo, jwks_uri]) {
+    const parsed = new URL(endpoint);
+    if (parsed.protocol !== "https:" || parsed.origin !== issuerOrigin) {
+      throw new Error("VoidID discovery endpoint 校验失败");
+    }
+  }
   return { authorization, token, userinfo, issuer, jwks_uri };
 }
 async function connectVoidId() {
@@ -145,7 +152,8 @@ async function handleVoidIdCallback() {
   const params = new URLSearchParams(window.location.search);
   const code = params.get("code");
   const state = params.get("state");
-  if (!code || !state || !sessionStorage.getItem(VOIDID_STATE_KEY)) return false;
+  const callbackError = params.get("error");
+  if ((!code && !callbackError) || !state || !sessionStorage.getItem(VOIDID_STATE_KEY)) return false;
   voididBusy.value = true;
   try {
     const expectedState = sessionStorage.getItem(VOIDID_STATE_KEY);
@@ -153,22 +161,25 @@ async function handleVoidIdCallback() {
     const nonce = sessionStorage.getItem(VOIDID_NONCE_KEY);
     const redirectUri = sessionStorage.getItem(VOIDID_REDIRECT_KEY);
     if (state !== expectedState || !verifier || !nonce || redirectUri !== VOIDID_REDIRECT_URI) throw new Error("VoidID state 或回调参数校验失败");
+    if (callbackError) throw new Error(`VoidID 授权已取消：${params.get("error_description") || callbackError}`);
     const metadata = await discoverVoidId();
     const response = await fetch(metadata.token, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" }, body: new URLSearchParams({ grant_type: "authorization_code", code, client_id: VOIDID_CLIENT_ID, redirect_uri: redirectUri, code_verifier: verifier }).toString() });
     const payload = await response.json() as Record<string, unknown>;
     if (!response.ok || typeof payload.access_token !== "string" || typeof payload.id_token !== "string") throw new Error("VoidID token 响应无效");
-    await verifyVoidIdIdToken(payload.id_token, metadata, VOIDID_CLIENT_ID, nonce);
+    const claims = await verifyVoidIdIdToken(payload.id_token, metadata, VOIDID_CLIENT_ID, nonce);
     const profileResponse = await fetch(metadata.userinfo, { headers: { Accept: "application/json", Authorization: `Bearer ${payload.access_token}` } });
     const profile = await profileResponse.json() as Record<string, unknown>;
-    if (!profileResponse.ok || typeof profile.sub !== "string") throw new Error("VoidID userinfo 响应无效");
+    if (!profileResponse.ok || typeof profile.sub !== "string" || profile.sub !== claims.sub) throw new Error("VoidID userinfo subject 校验失败");
     voididIdentity.value = { name: typeof profile.name === "string" ? profile.name : undefined, email: typeof profile.email === "string" ? profile.email : undefined, sub: profile.sub };
     window.history.replaceState({}, document.title, redirectUri);
-    [VOIDID_STATE_KEY, VOIDID_VERIFIER_KEY, VOIDID_NONCE_KEY, VOIDID_REDIRECT_KEY].forEach((key) => sessionStorage.removeItem(key));
     return true;
   } catch (e) {
     setError(e instanceof Error ? `VoidID 登录失败，仍可使用 GitHub：${e.message}` : "VoidID 登录失败，仍可使用 GitHub");
     return true;
-  } finally { voididBusy.value = false; }
+  } finally {
+    [VOIDID_STATE_KEY, VOIDID_VERIFIER_KEY, VOIDID_NONCE_KEY, VOIDID_REDIRECT_KEY].forEach((key) => sessionStorage.removeItem(key));
+    voididBusy.value = false;
+  }
 }
 async function handleCallback() {
   if (typeof window === "undefined") return;
@@ -209,7 +220,7 @@ async function lookup() { if (!username.value.trim()) return setError("请输入
 async function batchLookup() { const usernames = batchText.value.split(/[\n,]/).map((v) => v.trim()).filter(Boolean); if (!usernames.length) return setError("请输入至少一个 username"); busy.value = true; setError(""); try { result.value = await rest("/users/batch", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ usernames }) }); } catch (e) { setError(e instanceof Error ? e.message : "批查失败"); } finally { busy.value = false; } }
 function logout() { if (typeof window !== "undefined") [TOKEN_KEY, STATE_KEY, VERIFIER_KEY, REDIRECT_KEY, "duo.oauth.client_id", VOIDID_STATE_KEY, VOIDID_VERIFIER_KEY, VOIDID_NONCE_KEY, VOIDID_REDIRECT_KEY].forEach((key) => sessionStorage.removeItem(key)); accessToken.value = ""; voididIdentity.value = null; keys.value = []; createdKey.value = ""; }
 async function copyKey() { if (!createdKey.value) return; await navigator.clipboard.writeText(createdKey.value); copied.value = true; setTimeout(() => copied.value = false, 1500); }
-onMounted(async () => { readToken(); if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("code")) { if (!(await handleVoidIdCallback())) await handleCallback(); } });
+onMounted(async () => { readToken(); if (typeof window !== "undefined") { const params = new URLSearchParams(window.location.search); if (params.get("code") || params.get("error")) { if (!(await handleVoidIdCallback())) await handleCallback(); } } });
 </script>
 
 <template>

@@ -37,16 +37,21 @@ describe("Playground optional VoidID authentication compatibility", () => {
 
   it("preserves the GitHub token on VoidID state, provider, PKCE, userinfo, or cancellation failures", () => {
     const callback = functionBody("handleVoidIdCallback", "handleCallback");
-    expect(callback).toContain("if (!code || !state || !sessionStorage.getItem(VOIDID_STATE_KEY)) return false;");
+    expect(callback).toContain("if ((!code && !callbackError) || !state || !sessionStorage.getItem(VOIDID_STATE_KEY)) return false;");
+    expect(callback).toContain('const callbackError = params.get("error");');
+    expect(callback).toContain("VoidID 授权已取消");
     expect(callback).toContain("if (state !== expectedState || !verifier || !nonce");
     expect(callback).toContain("code_verifier: verifier");
-    expect(callback).toContain("if (!profileResponse.ok || typeof profile.sub !== \"string\")");
+    expect(callback).toContain("if (!profileResponse.ok || typeof profile.sub !== \"string\" || profile.sub !== claims.sub)");
+    expect(callback).toContain("profile.sub !== claims.sub");
     expect(callback).toContain("setError(e instanceof Error ? `VoidID 登录失败，仍可使用 GitHub：${e.message}`");
     expect(callback).not.toContain("TOKEN_KEY");
     expect(callback).not.toContain("accessToken.value = \"\"");
     expect(callback).not.toContain("sessionStorage.clear");
+    expect(callback).toContain("[VOIDID_STATE_KEY, VOIDID_VERIFIER_KEY, VOIDID_NONCE_KEY, VOIDID_REDIRECT_KEY].forEach");
 
     const mounted = source.slice(source.indexOf("onMounted("));
+    expect(mounted).toContain('params.get("code") || params.get("error")');
     expect(mounted).toContain("if (!(await handleVoidIdCallback())) await handleCallback();");
     expect(mounted).not.toContain("logout()");
   });
