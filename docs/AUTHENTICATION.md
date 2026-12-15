@@ -139,7 +139,12 @@ VITE_VOIDID_REDIRECT_URI=https://docs.example.test/PLAYGROUND
 
 The client reads the live discovery document from `https://account.boomdee.dpdns.org/api/auth/.well-known/openid-configuration` at runtime, uses authorization-code + PKCE S256 with scopes `openid profile email`, and requires an exact redirect URI match. Configure the client only through the VoidID administrator; do not dynamically register clients from the browser and do not commit secrets. The browser does not persist the VoidID access token. VoidID is an optional identity enhancement only: GitHub OAuth remains visible and usable for this service's `/mcp` token and API-key management. If VoidID is missing, misconfigured, or unavailable, the Playground reports a lightweight message and keeps GitHub available. No automatic email linking, account merge, subject remapping, or data migration is implemented.
 
-The first-party client ID, exact production callback URI, and approved account mapping are still deployment decisions. A maintainer must register the client through the configured `VOIDID_ADMIN_EMAIL` administrator and provide the final values through the docs build environment before enabling the button.
+For the two production documentation hosts, register the same client (or explicitly host-specific clients) with these exact callback URIs; do not substitute a worker, API, or internal callback path:
+
+- `https://docs.duoinfo.boomdee.dpdns.org/PLAYGROUND`
+- `https://docs.duolingo-userinfo-reader-mcp.boomdee.dpdns.org/PLAYGROUND`
+
+The docs build must use the matching `VITE_VOIDID_REDIRECT_URI` for the hostname being published. A maintainer must register the client through the configured `VOIDID_ADMIN_EMAIL` administrator and provide the client ID and matching callback through the docs build environment before enabling the button. The pull-request CI builds both host variants and checks that each output contains only its exact callback.
 
 ## Protocol and platform references
 
