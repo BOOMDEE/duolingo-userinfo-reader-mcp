@@ -117,7 +117,9 @@ describe("verifyVoidIdIdToken", () => {
 it("keeps an existing GitHub token on every VoidID verification failure", async () => {
   const source = readFileSync("docs/.vitepress/theme/components/ApiPlayground.vue", "utf8");
   const callback = source.slice(source.indexOf("async function handleVoidIdCallback()"), source.indexOf("async function handleCallback()"));
-  expect(callback).toContain("verifyVoidIdIdToken(payload.id_token, metadata, VOIDID_CLIENT_ID, nonce)");
+  expect(callback).toContain("fetch(VOIDID_CALLBACK_PROXY_URL");
+  expect(callback).not.toContain("token_endpoint");
+  expect(callback).not.toContain("userinfo_endpoint");
   expect(callback).not.toContain("TOKEN_KEY");
   expect(callback).not.toContain("accessToken.value = \"\"");
   expect(callback).not.toContain("sessionStorage.clear");

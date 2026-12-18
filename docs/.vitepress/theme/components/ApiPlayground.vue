@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import ThreeUiDotBorderButton from "./ThreeUiDotBorderButton.vue";
-import { readVoidIdReadiness } from "../../../../src/voidid-discovery";
-import { verifyVoidIdIdToken } from "../../../../src/voidid-oidc";
+import { readVoidIdReadiness, VOIDID_CALLBACK_PROXY_URL } from "../../../../src/voidid-discovery";
 
 type KeyMeta = { id: string; name: string; prefix?: string; createdAt?: string };
 type JsonValue = unknown;
@@ -162,19 +161,16 @@ async function handleVoidIdCallback() {
     const redirectUri = sessionStorage.getItem(VOIDID_REDIRECT_KEY);
     if (state !== expectedState || !verifier || !nonce || redirectUri !== VOIDID_REDIRECT_URI) throw new Error("VoidID state 或回调参数校验失败");
     if (callbackError) throw new Error(`VoidID 授权已取消：${params.get("error_description") || callbackError}`);
-    const metadata = await readVoidIdReadiness();
-    isVoidIdAvailable.value = true;
-    const response = await fetch(metadata.token_endpoint, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" }, body: new URLSearchParams({ grant_type: "authorization_code", code, client_id: VOIDID_CLIENT_ID, redirect_uri: redirectUri, code_verifier: verifier }).toString() });
+    const response = await fetch(VOIDID_CALLBACK_PROXY_URL, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, credentials: "omit", cache: "no-store", body: JSON.stringify({ code, client_id: VOIDID_CLIENT_ID, redirect_uri: redirectUri, code_verifier: verifier, nonce }) });
     const payload = await response.json() as Record<string, unknown>;
-    if (!response.ok || typeof payload.access_token !== "string" || typeof payload.id_token !== "string") throw new Error("VoidID token 响应无效");
-    const claims = await verifyVoidIdIdToken(payload.id_token, metadata, VOIDID_CLIENT_ID, nonce);
-    const profileResponse = await fetch(metadata.userinfo_endpoint, { headers: { Accept: "application/json", Authorization: `Bearer ${payload.access_token}` } });
-    const profile = await profileResponse.json() as Record<string, unknown>;
-    if (!profileResponse.ok || typeof profile.sub !== "string" || profile.sub !== claims.sub) throw new Error("VoidID userinfo subject 校验失败");
+    const profile = payload.identity && typeof payload.identity === "object" ? payload.identity as Record<string, unknown> : null;
+    if (!response.ok || !profile || typeof profile.sub !== "string") throw new Error("VoidID 身份响应无效");
     voididIdentity.value = { name: typeof profile.name === "string" ? profile.name : undefined, email: typeof profile.email === "string" ? profile.email : undefined, sub: profile.sub };
+    isVoidIdAvailable.value = true;
     window.history.replaceState({}, document.title, redirectUri);
     return true;
   } catch (e) {
+    isVoidIdAvailable.value = false;
     setError(e instanceof Error ? `VoidID 登录失败，仍可使用 GitHub：${e.message}` : "VoidID 登录失败，仍可使用 GitHub");
     return true;
   } finally {

@@ -60,6 +60,10 @@ describe("Playground optional VoidID authentication compatibility", () => {
     expect(source).toContain("const isLoggedIn = computed(() => Boolean(accessToken.value));");
     expect(callback).toContain("voididIdentity.value = { name:");
     expect(callback).toContain("sub: profile.sub");
+    expect(callback).toContain("fetch(VOIDID_CALLBACK_PROXY_URL");
+    expect(callback).not.toContain("metadata.token_endpoint");
+    expect(callback).not.toContain("metadata.userinfo_endpoint");
+    expect(callback).not.toContain("verifyVoidIdIdToken");
     expect(callback).not.toContain("accessToken.value =");
     expect(callback).not.toContain("TOKEN_KEY");
     expect(connectVoidId).not.toContain("accessToken");
@@ -73,8 +77,10 @@ describe("Playground optional VoidID authentication compatibility", () => {
     expect(callback).toContain("VoidID 授权已取消");
     expect(callback).toContain("if (state !== expectedState || !verifier || !nonce");
     expect(callback).toContain("code_verifier: verifier");
-    expect(callback).toContain("if (!profileResponse.ok || typeof profile.sub !== \"string\" || profile.sub !== claims.sub)");
-    expect(callback).toContain("profile.sub !== claims.sub");
+    expect(callback).toContain("if (!response.ok || !profile || typeof profile.sub !== \"string\")");
+    expect(callback).toContain("fetch(VOIDID_CALLBACK_PROXY_URL");
+    expect(callback).not.toContain("userinfo_endpoint");
+    expect(callback).not.toContain("token_endpoint");
     expect(callback).toContain("setError(e instanceof Error ? `VoidID 登录失败，仍可使用 GitHub：${e.message}`");
     expect(callback).not.toContain("TOKEN_KEY");
     expect(callback).not.toContain("accessToken.value = \"\"");

@@ -1,7 +1,11 @@
 export const VOIDID_ISSUER = "https://account.boomdee.dpdns.org/api/auth";
 export const VOIDID_HEALTH_URL = "https://account.boomdee.dpdns.org/api/health";
 export const VOIDID_DISCOVERY_URL = `${VOIDID_ISSUER}/.well-known/openid-configuration`;
+export const VOIDID_TOKEN_URL = `${VOIDID_ISSUER}/oauth2/token`;
+export const VOIDID_USERINFO_URL = `${VOIDID_ISSUER}/oauth2/userinfo`;
 export const VOIDID_READINESS_URL = "https://mcp.duoinfo.boomdee.dpdns.org/api/voidid-readiness";
+export const VOIDID_CALLBACK_PATH = "/api/voidid-callback";
+export const VOIDID_CALLBACK_PROXY_URL = `https://mcp.duoinfo.boomdee.dpdns.org${VOIDID_CALLBACK_PATH}`;
 
 export type VoidIdDiscovery = {
   issuer: string;
@@ -52,6 +56,9 @@ export function validateVoidIdDiscovery(value: unknown): VoidIdRuntimeMetadata {
     throw new Error("VoidID discovery 缺少必要 endpoint 或 jwks_uri");
   }
   if (issuer !== VOIDID_ISSUER) throw new Error("VoidID discovery issuer 校验失败");
+  if (token_endpoint !== VOIDID_TOKEN_URL || userinfo_endpoint !== VOIDID_USERINFO_URL) {
+    throw new Error("VoidID discovery proxy endpoint 校验失败");
+  }
 
   const issuerOrigin = new URL(VOIDID_ISSUER).origin;
   for (const endpoint of [authorization_endpoint, token_endpoint, userinfo_endpoint, jwks_uri]) {
@@ -77,7 +84,6 @@ export async function checkVoidIdReadiness(
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
     throw new Error("VoidID runtime check timeout is invalid");
   }
-
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -85,7 +91,6 @@ export async function checkVoidIdReadiness(
       fetchJson(VOIDID_HEALTH_URL, fetcher, controller.signal),
       fetchJson(VOIDID_DISCOVERY_URL, fetcher, controller.signal),
     ]);
-
     if (health.ok !== true || health.service !== "VoidNexus" || health.identity !== "VoidID") {
       throw new Error("VoidID health check failed");
     }

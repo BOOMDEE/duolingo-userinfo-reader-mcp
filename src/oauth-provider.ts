@@ -18,6 +18,7 @@ import { enforceRequestBodyLimit, MAX_MCP_REQUEST_BODY_BYTES } from "./request-l
 import { handleRestApiRequest } from "./rest-api";
 import type { OAuthEnv } from "./oauth-types";
 import { handleVoidIdReadiness, VOIDID_READINESS_PATH } from "./voidid-readiness";
+import { handleVoidIdCallback, VOIDID_CALLBACK_PATH } from "./voidid-oidc-proxy";
 
 export const OAUTH_ISSUER_URL = "https://mcp.duoinfo.boomdee.dpdns.org";
 export const MCP_RESOURCE_URL = `${OAUTH_ISSUER_URL}/mcp`;
@@ -103,6 +104,9 @@ export function createOAuthProvider(
       const pathname = new URL(request.url).pathname;
       if (pathname === VOIDID_READINESS_PATH) {
         return handleVoidIdReadiness(request);
+      }
+      if (pathname === VOIDID_CALLBACK_PATH) {
+        return handleVoidIdCallback(request);
       }
       if (pathname === "/api" || pathname.startsWith("/api/")) {
         return handleRestApiRequest(request, env);
