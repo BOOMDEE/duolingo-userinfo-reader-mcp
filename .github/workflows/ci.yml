@@ -1,0 +1,88 @@
+name: Pull request checks
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pull-request-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Typecheck and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+          run_install: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Run type checks and tests
+        run: pnpm check
+
+  playground-build:
+    name: Playground build (${{ matrix.host }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - host: docs.duoinfo.boomdee.dpdns.org
+            redirect_uri: https://docs.duoinfo.boomdee.dpdns.org/PLAYGROUND
+          - host: docs.duolingo-userinfo-reader-mcp.boomdee.dpdns.org
+            redirect_uri: https://docs.duolingo-userinfo-reader-mcp.boomdee.dpdns.org/PLAYGROUND
+    env:
+      VITE_VOIDID_CLIENT_ID: ci-public-client
+      VITE_VOIDID_REDIRECT_URI: ${{ matrix.redirect_uri }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+          run_install: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build documentation
+        run: pnpm docs:build
+      - name: Verify exact host callback is embedded
+        run: |
+          grep -R -F -- "$VITE_VOIDID_REDIRECT_URI" docs/.vitepress/dist/PLAYGROUND.html docs/.vitepress/dist/assets/chunks >/dev/null
+          echo "Verified exact VoidID callback for ${{ matrix.host }}: $VITE_VOIDID_REDIRECT_URI"
+      - name: Verify no alternate production callback is embedded
+        run: |
+          case "$VITE_VOIDID_REDIRECT_URI" in
+            https://docs.duoinfo.boomdee.dpdns.org/PLAYGROUND)
+              forbidden='https://docs.duolingo-userinfo-reader-mcp.boomdee.dpdns.org/PLAYGROUND' ;;
+            https://docs.duolingo-userinfo-reader-mcp.boomdee.dpdns.org/PLAYGROUND)
+              forbidden='https://docs.duoinfo.boomdee.dpdns.org/PLAYGROUND' ;;
+            *)
+              echo "Unexpected callback in CI matrix: $VITE_VOIDID_REDIRECT_URI" >&2
+              exit 1 ;;
+          esac
+          if grep -R -F -- "$forbidden" docs/.vitepress/dist/PLAYGROUND.html docs/.vitepress/dist/assets/chunks >/dev/null; then
+            echo "A host-specific build embedded the other production callback: $forbidden" >&2
+            exit 1
+          fi

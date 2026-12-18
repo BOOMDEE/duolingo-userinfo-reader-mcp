@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import ThreeUiDotBorderButton from "./ThreeUiDotBorderButton.vue";
+import { readVoidIdReadiness, VOIDID_CALLBACK_PROXY_URL } from "../../../../src/voidid-discovery";
 
 type KeyMeta = { id: string; name: string; prefix?: string; createdAt?: string };
 type JsonValue = unknown;
@@ -12,6 +14,12 @@ const REDIRECT_KEY = "duo.oauth.redirect";
 const STATE_KEY = "duo.oauth.state";
 const VERIFIER_KEY = "duo.oauth.verifier";
 const TOKEN_KEY = "duo.oauth.access_token";
+const VOIDID_STATE_KEY = "duo.voidid.state";
+const VOIDID_VERIFIER_KEY = "duo.voidid.verifier";
+const VOIDID_NONCE_KEY = "duo.voidid.nonce";
+const VOIDID_REDIRECT_KEY = "duo.voidid.redirect";
+const VOIDID_CLIENT_ID = import.meta.env.VITE_VOIDID_CLIENT_ID?.trim() || "";
+const VOIDID_REDIRECT_URI = import.meta.env.VITE_VOIDID_REDIRECT_URI?.trim() || "";
 
 const apiKey = ref("");
 const username = ref("");
@@ -26,9 +34,16 @@ const busy = ref(false);
 const oauthBusy = ref(false);
 const copied = ref(false);
 const accessToken = ref("");
+const voididBusy = ref(false);
+const voididIdentity = ref<{ name?: string; email?: string; sub?: string } | null>(null);
+const isVoidIdAvailable = ref(false);
 
+const isVoidIdConfigured = computed(() => Boolean(VOIDID_CLIENT_ID && VOIDID_REDIRECT_URI));
 const isLoggedIn = computed(() => Boolean(accessToken.value));
 const formattedResult = computed(() => result.value === null ? "" : JSON.stringify(result.value, null, 2));
+const VOIDID_READINESS_INTERVAL_MS = 60_000;
+let voidIdReadinessInterval: number | undefined;
+let voidIdReadinessPending = false;
 
 function setError(message: string) {
   error.value = message;
@@ -56,6 +71,54 @@ async function json(url: string, init?: RequestInit) {
   if (!response.ok) throw new Error(`${response.status}: ${body?.error?.message || body?.message || "请求失败"}`);
   return body;
 }
+async function refreshVoidIdReadiness() {
+  if (!isVoidIdConfigured.value || typeof window === "undefined") {
+    isVoidIdAvailable.value = false;
+    return;
+  }
+  if (voidIdReadinessPending) return;
+  voidIdReadinessPending = true;
+  try {
+    await readVoidIdReadiness();
+    isVoidIdAvailable.value = true;
+  } catch {
+    isVoidIdAvailable.value = false;
+  } finally {
+    voidIdReadinessPending = false;
+  }
+}
+async function connectVoidId() {
+  if (typeof window === "undefined" || !isVoidIdConfigured.value) return;
+  voididBusy.value = true; setError("");
+  try {
+    const metadata = await readVoidIdReadiness();
+    isVoidIdAvailable.value = true;
+    const state = randomString();
+    const verifier = randomString(48);
+    const nonce = randomString();
+    const challenge = await sha256Base64Url(verifier);
+    sessionStorage.setItem(VOIDID_STATE_KEY, state);
+    sessionStorage.setItem(VOIDID_VERIFIER_KEY, verifier);
+    sessionStorage.setItem(VOIDID_NONCE_KEY, nonce);
+    sessionStorage.setItem(VOIDID_REDIRECT_KEY, VOIDID_REDIRECT_URI);
+    const url = new URL(metadata.authorization_endpoint);
+    url.search = new URLSearchParams({
+      response_type: "code",
+      client_id: VOIDID_CLIENT_ID,
+      redirect_uri: VOIDID_REDIRECT_URI,
+      scope: "openid profile email",
+      state,
+      nonce,
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+    }).toString();
+    window.location.assign(url.toString());
+  } catch (e) {
+    isVoidIdAvailable.value = false;
+    setError(e instanceof Error ? `VoidID 暂不可用，仍可使用 GitHub：${e.message}` : "VoidID 暂不可用，仍可使用 GitHub");
+    voididBusy.value = false;
+  }
+}
 async function connectGitHub() {
   if (typeof window === "undefined") return;
   oauthBusy.value = true; setError("");
@@ -82,6 +145,38 @@ async function connectGitHub() {
     url.search = new URLSearchParams({ response_type: "code", client_id: registered.client_id, redirect_uri: redirectUri, scope: "mcp:read", resource: RESOURCE, state, code_challenge: challenge, code_challenge_method: "S256" }).toString();
     window.location.assign(url.toString());
   } catch (e) { setError(e instanceof Error ? `OAuth 连接失败：${e.message}` : "OAuth 连接失败"); oauthBusy.value = false; }
+}
+async function handleVoidIdCallback() {
+  if (typeof window === "undefined") return false;
+  const params = new URLSearchParams(window.location.search);
+  const code = params.get("code");
+  const state = params.get("state");
+  const callbackError = params.get("error");
+  if ((!code && !callbackError) || !state || !sessionStorage.getItem(VOIDID_STATE_KEY)) return false;
+  voididBusy.value = true;
+  try {
+    const expectedState = sessionStorage.getItem(VOIDID_STATE_KEY);
+    const verifier = sessionStorage.getItem(VOIDID_VERIFIER_KEY);
+    const nonce = sessionStorage.getItem(VOIDID_NONCE_KEY);
+    const redirectUri = sessionStorage.getItem(VOIDID_REDIRECT_KEY);
+    if (state !== expectedState || !verifier || !nonce || redirectUri !== VOIDID_REDIRECT_URI) throw new Error("VoidID state 或回调参数校验失败");
+    if (callbackError) throw new Error(`VoidID 授权已取消：${params.get("error_description") || callbackError}`);
+    const response = await fetch(VOIDID_CALLBACK_PROXY_URL, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, credentials: "omit", cache: "no-store", body: JSON.stringify({ code, client_id: VOIDID_CLIENT_ID, redirect_uri: redirectUri, code_verifier: verifier, nonce }) });
+    const payload = await response.json() as Record<string, unknown>;
+    const profile = payload.identity && typeof payload.identity === "object" ? payload.identity as Record<string, unknown> : null;
+    if (!response.ok || !profile || typeof profile.sub !== "string") throw new Error("VoidID 身份响应无效");
+    voididIdentity.value = { name: typeof profile.name === "string" ? profile.name : undefined, email: typeof profile.email === "string" ? profile.email : undefined, sub: profile.sub };
+    isVoidIdAvailable.value = true;
+    window.history.replaceState({}, document.title, redirectUri);
+    return true;
+  } catch (e) {
+    isVoidIdAvailable.value = false;
+    setError(e instanceof Error ? `VoidID 登录失败，仍可使用 GitHub：${e.message}` : "VoidID 登录失败，仍可使用 GitHub");
+    return true;
+  } finally {
+    [VOIDID_STATE_KEY, VOIDID_VERIFIER_KEY, VOIDID_NONCE_KEY, VOIDID_REDIRECT_KEY].forEach((key) => sessionStorage.removeItem(key));
+    voididBusy.value = false;
+  }
 }
 async function handleCallback() {
   if (typeof window === "undefined") return;
@@ -120,14 +215,19 @@ async function revokeKey(id: string) { busy.value = true; setError(""); try { re
 async function rest(path: string, init: RequestInit) { if (!apiKey.value.trim()) throw new Error("请输入 API Key"); return json(`${API_BASE}${path}`, { ...init, headers: { Authorization: `Bearer ${apiKey.value.trim()}`, ...(init.headers || {}) } }); }
 async function lookup() { if (!username.value.trim()) return setError("请输入 username"); busy.value = true; setError(""); try { result.value = await rest(`/users/${encodeURIComponent(username.value.trim())}`, { method: "GET" }); } catch (e) { setError(e instanceof Error ? e.message : "单查失败"); } finally { busy.value = false; } }
 async function batchLookup() { const usernames = batchText.value.split(/[\n,]/).map((v) => v.trim()).filter(Boolean); if (!usernames.length) return setError("请输入至少一个 username"); busy.value = true; setError(""); try { result.value = await rest("/users/batch", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ usernames }) }); } catch (e) { setError(e instanceof Error ? e.message : "批查失败"); } finally { busy.value = false; } }
-function logout() { if (typeof window !== "undefined") [TOKEN_KEY, STATE_KEY, VERIFIER_KEY, REDIRECT_KEY, "duo.oauth.client_id"].forEach((key) => sessionStorage.removeItem(key)); accessToken.value = ""; keys.value = []; createdKey.value = ""; }
+function logout() { if (typeof window !== "undefined") [TOKEN_KEY, STATE_KEY, VERIFIER_KEY, REDIRECT_KEY, "duo.oauth.client_id", VOIDID_STATE_KEY, VOIDID_VERIFIER_KEY, VOIDID_NONCE_KEY, VOIDID_REDIRECT_KEY].forEach((key) => sessionStorage.removeItem(key)); accessToken.value = ""; voididIdentity.value = null; keys.value = []; createdKey.value = ""; }
 async function copyKey() { if (!createdKey.value) return; await navigator.clipboard.writeText(createdKey.value); copied.value = true; setTimeout(() => copied.value = false, 1500); }
-onMounted(async () => { readToken(); if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("code")) await handleCallback(); });
+onMounted(async () => { readToken(); if (typeof window !== "undefined") { if (isVoidIdConfigured.value) { void refreshVoidIdReadiness(); voidIdReadinessInterval = window.setInterval(() => void refreshVoidIdReadiness(), VOIDID_READINESS_INTERVAL_MS); } const params = new URLSearchParams(window.location.search); if (params.get("code") || params.get("error")) { if (!(await handleVoidIdCallback())) await handleCallback(); } } });
+onBeforeUnmount(() => { if (typeof window !== "undefined" && voidIdReadinessInterval !== undefined) { window.clearInterval(voidIdReadinessInterval); voidIdReadinessInterval = undefined; } });
 </script>
 
 <template>
   <section class="playground" aria-label="Duolingo Userinfo API Playground">
-    <div class="pg-header"><div><p class="eyebrow">REST API · MCP tools</p><h2>Duolingo Userinfo Playground</h2><p class="muted">用 GitHub OAuth 管理 API Key，再用 Bearer Key 调试用户资料接口。</p></div><div class="auth-actions"><span v-if="isLoggedIn" class="status">已连接</span><button v-if="!isLoggedIn" class="primary" :disabled="oauthBusy" @click="connectGitHub">{{ oauthBusy ? "连接中…" : "连接 GitHub" }}</button><button v-else class="secondary" @click="logout">退出</button></div></div>
+    <div class="pg-header"><div><p class="eyebrow">REST API · MCP tools</p><h2>Duolingo Userinfo Playground</h2><p class="muted">选择一个入口继续。VoidID 只提供可选的身份验证；GitHub OAuth 才是本服务 API Key 管理与 REST 调试的登录路径。</p><p v-if="voididIdentity" class="identity">{{ voididIdentity.name || voididIdentity.email || "VoidID 用户" }}<span v-if="voididIdentity.email"> · {{ voididIdentity.email }}</span></p></div></div>
+    <div class="auth-panel" aria-labelledby="auth-title">
+      <div><p class="auth-kicker">PLAYGROUND ACCESS</p><h3 id="auth-title">登录以管理 API Key</h3><p class="hint">GitHub OAuth 始终可用。VoidID 是可选入口，不会替代本服务的 GitHub 认证，也不会授予 REST 或 MCP 权限。</p></div>
+      <div class="auth-actions"><span v-if="isLoggedIn" class="status" role="status">GitHub 已连接</span><span v-if="voididIdentity" class="status voidid-status" role="status">VoidID 已验证</span><ThreeUiDotBorderButton v-if="isVoidIdConfigured && isVoidIdAvailable && !voididIdentity" variant="neutral" :disabled="voididBusy" @click="connectVoidId">{{ voididBusy ? "VoidID 连接中…" : "使用 VoidID" }}</ThreeUiDotBorderButton><ThreeUiDotBorderButton v-if="!isLoggedIn" variant="brand" :disabled="oauthBusy" @click="connectGitHub">{{ oauthBusy ? "连接中…" : "继续使用 GitHub" }}</ThreeUiDotBorderButton><button v-else class="secondary" @click="logout">退出</button></div>
+    </div>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <div class="grid">
       <article class="card"><h3>API Key 管理</h3><p class="hint">Key 管理使用 OAuth access token 和服务 scope <code>mcp:read</code>；这不是 GitHub scope。API Key 仅用于 REST 查询，新建 key 只显示一次。</p><div class="inline"><label for="key-name">名称</label><input id="key-name" v-model="keyName" placeholder="例如：本地调试" :disabled="!isLoggedIn" @keyup.enter="createKey" /><button class="primary" :disabled="!isLoggedIn || busy" @click="createKey">创建</button></div><div class="key-buttons"><button class="secondary" :disabled="!isLoggedIn || busy" @click="listKeys">列出 keys</button></div><div v-if="createdKey" class="one-time"><strong>新建 key（仅本次显示）</strong><code>{{ createdKey }}</code><button class="secondary" @click="copyKey">{{ copied ? "已复制" : "复制" }}</button></div><ul v-if="keys.length" class="key-list"><li v-for="key in keys" :key="key.id"><span><strong>{{ key.name }}</strong><small>{{ key.prefix || key.id }} · {{ key.createdAt || "" }}</small></span><button class="danger" :disabled="busy" @click="revokeKey(key.id)">撤销</button></li></ul></article>
@@ -138,5 +238,5 @@ onMounted(async () => { readToken(); if (typeof window !== "undefined" && new UR
 </template>
 
 <style scoped>
-.playground{margin:2rem 0;color:var(--vp-c-text-1)}.pg-header{display:flex;justify-content:space-between;gap:1rem;align-items:flex-start;border-bottom:1px solid var(--vp-c-divider);padding-bottom:1.25rem}.eyebrow{font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;color:var(--vp-c-brand-1);margin:0 0 .35rem}.pg-header h2{margin:0;font-size:1.55rem}.muted,.hint{color:var(--vp-c-text-2);font-size:.9rem}.auth-actions{display:flex;gap:.55rem;align-items:center;white-space:nowrap}.status{color:#18794e;font-size:.85rem}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin-top:1rem}.card{border:1px solid var(--vp-c-divider);border-radius:10px;padding:1rem}.card h3{margin-top:0}.inline{display:flex;gap:.5rem;align-items:end}.inline label{display:block}.inline input{flex:1}label{display:block;font-size:.85rem;font-weight:600;margin:.7rem 0 .35rem}.required{font-weight:400;color:var(--vp-c-text-2)}input,textarea{box-sizing:border-box;width:100%;border:1px solid var(--vp-c-divider);border-radius:6px;background:var(--vp-c-bg);color:var(--vp-c-text-1);padding:.55rem .65rem;font:inherit}button{border:1px solid var(--vp-c-divider);border-radius:6px;padding:.55rem .8rem;background:var(--vp-c-bg);color:inherit;cursor:pointer;font:inherit;font-size:.85rem}button:disabled{cursor:not-allowed;opacity:.55}.primary{background:var(--vp-c-brand-1);border-color:var(--vp-c-brand-1);color:white}.secondary{background:var(--vp-c-bg-soft)}.danger{color:#b42318}.key-buttons{margin-top:.65rem}.one-time{display:grid;gap:.45rem;margin-top:.8rem;padding:.7rem;border-radius:6px;background:var(--vp-c-yellow-soft)}.one-time code{word-break:break-all}.key-list{list-style:none;padding:0;margin:.8rem 0 0}.key-list li{display:flex;justify-content:space-between;gap:.5rem;align-items:center;padding:.55rem 0;border-top:1px solid var(--vp-c-divider)}.key-list small{display:block;color:var(--vp-c-text-2);font-size:.72rem}.form-block{margin-top:.7rem}.form-block button{margin-top:.45rem}.error{color:#b42318;background:#fef3f2;border:1px solid #fecdca;border-radius:6px;padding:.65rem}.result{margin-top:1rem;border:1px solid var(--vp-c-divider);border-radius:10px;overflow:hidden}.result-toggle{border:0;border-radius:0;width:100%;text-align:left;font-weight:600}.sensitive{margin:0;padding:.65rem 1rem;background:var(--vp-c-yellow-soft);font-size:.82rem}.result pre{margin:0;padding:1rem;max-height:28rem;overflow:auto;background:var(--vp-code-block-bg);font-size:.78rem}.result code{white-space:pre-wrap;word-break:break-word}@media(max-width:700px){.pg-header,.grid{display:block}.auth-actions{margin-top:1rem}.card+.card{margin-top:1rem}.inline{align-items:stretch;flex-wrap:wrap}.inline input{min-width:0}}
+.playground{margin:2rem 0;color:var(--vp-c-text-1)}.pg-header{display:flex;justify-content:space-between;gap:1rem;align-items:flex-start;border-bottom:1px solid var(--vp-c-divider);padding-bottom:1.25rem}.auth-panel{display:flex;justify-content:space-between;gap:1rem;align-items:center;margin-top:1rem;padding:1rem 1.1rem;border:1px solid color-mix(in srgb,var(--vp-c-brand-1) 36%,var(--vp-c-divider));border-radius:12px;background:linear-gradient(135deg,color-mix(in srgb,var(--vp-c-brand-soft) 55%,transparent),var(--vp-c-bg-soft))}.auth-panel h3{margin:.2rem 0 .25rem}.auth-kicker{margin:0;color:var(--vp-c-brand-1);font-size:.68rem;letter-spacing:.12em;font-weight:700}.auth-panel .hint{margin:.25rem 0 0;max-width:58ch}.eyebrow{font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;color:var(--vp-c-brand-1);margin:0 0 .35rem}.pg-header h2{margin:0;font-size:1.55rem}.muted,.hint{color:var(--vp-c-text-2);font-size:.9rem}.auth-actions{display:flex;gap:.55rem;align-items:center;white-space:nowrap}.status{color:#18794e;font-size:.85rem}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin-top:1rem}.card{border:1px solid var(--vp-c-divider);border-radius:10px;padding:1rem}.card h3{margin-top:0}.inline{display:flex;gap:.5rem;align-items:end}.inline label{display:block}.inline input{flex:1}label{display:block;font-size:.85rem;font-weight:600;margin:.7rem 0 .35rem}.required{font-weight:400;color:var(--vp-c-text-2)}input,textarea{box-sizing:border-box;width:100%;border:1px solid var(--vp-c-divider);border-radius:6px;background:var(--vp-c-bg);color:var(--vp-c-text-1);padding:.55rem .65rem;font:inherit}button{border:1px solid var(--vp-c-divider);border-radius:6px;padding:.55rem .8rem;background:var(--vp-c-bg);color:inherit;cursor:pointer;font:inherit;font-size:.85rem}button:disabled{cursor:not-allowed;opacity:.55}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid color-mix(in srgb,var(--vp-c-brand-1) 45%,transparent);outline-offset:2px}.voidid{background:var(--vp-c-bg-soft);border-color:var(--vp-c-brand-1);color:var(--vp-c-brand-1)}.voidid-status{color:var(--vp-c-brand-1)}.identity{margin:.45rem 0 0;color:var(--vp-c-text-2);font-size:.82rem}.primary{background:var(--vp-c-brand-1);border-color:var(--vp-c-brand-1);color:white}.secondary{background:var(--vp-c-bg-soft)}.danger{color:#b42318}.key-buttons{margin-top:.65rem}.one-time{display:grid;gap:.45rem;margin-top:.8rem;padding:.7rem;border-radius:6px;background:var(--vp-c-yellow-soft)}.one-time code{word-break:break-all}.key-list{list-style:none;padding:0;margin:.8rem 0 0}.key-list li{display:flex;justify-content:space-between;gap:.5rem;align-items:center;padding:.55rem 0;border-top:1px solid var(--vp-c-divider)}.key-list small{display:block;color:var(--vp-c-text-2);font-size:.72rem}.form-block{margin-top:.7rem}.form-block button{margin-top:.45rem}.error{color:#b42318;background:#fef3f2;border:1px solid #fecdca;border-radius:6px;padding:.65rem}.result{margin-top:1rem;border:1px solid var(--vp-c-divider);border-radius:10px;overflow:hidden}.result-toggle{border:0;border-radius:0;width:100%;text-align:left;font-weight:600}.sensitive{margin:0;padding:.65rem 1rem;background:var(--vp-c-yellow-soft);font-size:.82rem}.result pre{margin:0;padding:1rem;max-height:28rem;overflow:auto;background:var(--vp-code-block-bg);font-size:.78rem}.result code{white-space:pre-wrap;word-break:break-word}@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}@media(max-width:700px){.pg-header,.grid{display:block}.auth-panel{display:block}.auth-actions{margin-top:1rem}.card+.card{margin-top:1rem}.inline{align-items:stretch;flex-wrap:wrap}.inline input{min-width:0}}
 </style>

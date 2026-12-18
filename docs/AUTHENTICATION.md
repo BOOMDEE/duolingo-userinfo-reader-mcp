@@ -128,6 +128,24 @@ Batch resource limits and account request quotas are independent, and neither is
 
 Production deployment is started manually in GitHub Actions, with `deploy` selected explicitly. The workflow uses the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets and does not perform interactive Cloudflare login.
 
+## Optional VoidID identity enhancement
+
+The documentation Playground may expose an optional VoidID button when both build-time variables are configured:
+
+```sh
+VITE_VOIDID_CLIENT_ID=the-client-id
+VITE_VOIDID_REDIRECT_URI=https://docs.example.test/PLAYGROUND
+```
+
+The application Worker checks the live discovery document at `https://account.boomdee.dpdns.org/api/auth/.well-known/openid-configuration`, uses authorization-code + PKCE S256 with scopes `openid profile email`, and requires an exact redirect URI match. The browser sends the authorization code, PKCE verifier, and nonce only to the app's fixed callback route; the Worker exchanges the code, verifies the ID token/JWKS, and fetches the fixed userinfo endpoint server-side. The browser never calls VoidNexus token, JWKS, or userinfo endpoints directly, so VoidNexus CORS preflights do not participate in the flow. Configure the client only through the VoidID administrator; do not dynamically register clients from the browser and do not commit secrets. VoidID access and ID tokens are not returned to or persisted in the browser. VoidID is an optional identity enhancement only: GitHub OAuth remains visible and usable for this service's `/mcp` token and API-key management. If VoidID is missing, misconfigured, or unavailable, the Playground reports a lightweight message and keeps GitHub available. No automatic email linking, account merge, subject remapping, or data migration is implemented.
+
+For the two production documentation hosts, register the same client (or explicitly host-specific clients) with these exact callback URIs; do not substitute a worker, API, or internal callback path:
+
+- `https://docs.duoinfo.boomdee.dpdns.org/PLAYGROUND`
+- `https://docs.duolingo-userinfo-reader-mcp.boomdee.dpdns.org/PLAYGROUND`
+
+The docs build must use the matching `VITE_VOIDID_REDIRECT_URI` for the hostname being published. A maintainer must register the client through the configured `VOIDID_ADMIN_EMAIL` administrator and provide the client ID and matching callback through the docs build environment before enabling the button. The pull-request CI builds both host variants and checks that each output contains only its exact callback.
+
 ## Protocol and platform references
 
 - [MCP Authorization — 2026-07-28 specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization)
