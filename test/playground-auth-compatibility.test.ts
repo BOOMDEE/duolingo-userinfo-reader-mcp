@@ -33,6 +33,37 @@ describe("Playground optional VoidID authentication compatibility", () => {
     expect(connectVoidId).toContain("sessionStorage.setItem(VOIDID_STATE_KEY");
     expect(connectVoidId).toContain("sessionStorage.setItem(VOIDID_VERIFIER_KEY");
     expect(connectVoidId).toContain("sessionStorage.setItem(VOIDID_NONCE_KEY");
+    expect(connectVoidId).toContain('scope: "openid profile email"');
+    expect(connectVoidId).not.toContain("mcp:read");
+    expect(connectVoidId).not.toContain("KEY_API");
+    expect(connectVoidId).not.toContain("RESOURCE");
+  });
+
+  it("shows VoidID only after configured runtime readiness and keeps GitHub available", () => {
+    expect(source).toContain("const isVoidIdAvailable = ref(false);");
+    const refresh = functionBody("refreshVoidIdReadiness", "connectVoidId");
+    expect(refresh).toContain("if (!isVoidIdConfigured.value || typeof window === \"undefined\")");
+    expect(refresh).toContain("await readVoidIdReadiness()");
+    expect(refresh).toContain("isVoidIdAvailable.value = false");
+    const template = source.slice(source.indexOf("<template>"));
+    expect(template).toContain('v-if="isVoidIdConfigured && isVoidIdAvailable && !voididIdentity"');
+    expect(template).toContain('v-if="!isLoggedIn"');
+    expect(template).toContain("继续使用 GitHub");
+    expect(source).toContain("VOIDID_READINESS_INTERVAL_MS = 60_000");
+    expect(source).toContain("window.setInterval");
+    expect(source).toContain("onBeforeUnmount");
+  });
+
+  it("keeps VoidID identities separate from GitHub sessions and never matches users by email", () => {
+    const callback = functionBody("handleVoidIdCallback", "handleCallback");
+    const connectVoidId = functionBody("connectVoidId", "connectGitHub");
+    expect(source).toContain("const isLoggedIn = computed(() => Boolean(accessToken.value));");
+    expect(callback).toContain("voididIdentity.value = { name:");
+    expect(callback).toContain("sub: profile.sub");
+    expect(callback).not.toContain("accessToken.value =");
+    expect(callback).not.toContain("TOKEN_KEY");
+    expect(connectVoidId).not.toContain("accessToken");
+    expect(connectVoidId).not.toContain("TOKEN_KEY");
   });
 
   it("preserves the GitHub token on VoidID state, provider, PKCE, userinfo, or cancellation failures", () => {

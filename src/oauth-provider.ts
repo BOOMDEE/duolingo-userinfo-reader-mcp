@@ -17,6 +17,7 @@ import { enforceAccountRequestQuota } from "./account-quota";
 import { enforceRequestBodyLimit, MAX_MCP_REQUEST_BODY_BYTES } from "./request-limits";
 import { handleRestApiRequest } from "./rest-api";
 import type { OAuthEnv } from "./oauth-types";
+import { handleVoidIdReadiness, VOIDID_READINESS_PATH } from "./voidid-readiness";
 
 export const OAUTH_ISSUER_URL = "https://mcp.duoinfo.boomdee.dpdns.org";
 export const MCP_RESOURCE_URL = `${OAUTH_ISSUER_URL}/mcp`;
@@ -100,6 +101,9 @@ export function createOAuthProvider(
   const defaultHandler: ExportedHandler<OAuthEnv> = {
     async fetch(request, env) {
       const pathname = new URL(request.url).pathname;
+      if (pathname === VOIDID_READINESS_PATH) {
+        return handleVoidIdReadiness(request);
+      }
       if (pathname === "/api" || pathname.startsWith("/api/")) {
         return handleRestApiRequest(request, env);
       }

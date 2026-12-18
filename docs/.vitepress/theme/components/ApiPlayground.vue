@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import ThreeUiDotBorderButton from "./ThreeUiDotBorderButton.vue";
+import { readVoidIdReadiness } from "../../../../src/voidid-discovery";
 import { verifyVoidIdIdToken } from "../../../../src/voidid-oidc";
 
 type KeyMeta = { id: string; name: string; prefix?: string; createdAt?: string };
@@ -14,7 +15,6 @@ const REDIRECT_KEY = "duo.oauth.redirect";
 const STATE_KEY = "duo.oauth.state";
 const VERIFIER_KEY = "duo.oauth.verifier";
 const TOKEN_KEY = "duo.oauth.access_token";
-const VOIDID_ISSUER = "https://account.boomdee.dpdns.org/api/auth";
 const VOIDID_STATE_KEY = "duo.voidid.state";
 const VOIDID_VERIFIER_KEY = "duo.voidid.verifier";
 const VOIDID_NONCE_KEY = "duo.voidid.nonce";
@@ -37,10 +37,14 @@ const copied = ref(false);
 const accessToken = ref("");
 const voididBusy = ref(false);
 const voididIdentity = ref<{ name?: string; email?: string; sub?: string } | null>(null);
+const isVoidIdAvailable = ref(false);
 
 const isVoidIdConfigured = computed(() => Boolean(VOIDID_CLIENT_ID && VOIDID_REDIRECT_URI));
 const isLoggedIn = computed(() => Boolean(accessToken.value));
 const formattedResult = computed(() => result.value === null ? "" : JSON.stringify(result.value, null, 2));
+const VOIDID_READINESS_INTERVAL_MS = 60_000;
+let voidIdReadinessInterval: number | undefined;
+let voidIdReadinessPending = false;
 
 function setError(message: string) {
   error.value = message;
@@ -68,33 +72,28 @@ async function json(url: string, init?: RequestInit) {
   if (!response.ok) throw new Error(`${response.status}: ${body?.error?.message || body?.message || "请求失败"}`);
   return body;
 }
-async function discoverVoidId() {
-  const response = await fetch(`${VOIDID_ISSUER}/.well-known/openid-configuration`, {
-    headers: { Accept: "application/json" },
-  });
-  if (!response.ok) throw new Error("VoidID 服务暂时不可用");
-  const metadata = await response.json() as Record<string, unknown>;
-  const authorization = typeof metadata.authorization_endpoint === "string" ? metadata.authorization_endpoint : "";
-  const token = typeof metadata.token_endpoint === "string" ? metadata.token_endpoint : "";
-  const userinfo = typeof metadata.userinfo_endpoint === "string" ? metadata.userinfo_endpoint : "";
-  const issuer = typeof metadata.issuer === "string" ? metadata.issuer : "";
-  const jwks_uri = typeof metadata.jwks_uri === "string" ? metadata.jwks_uri : "";
-  if (!authorization || !token || !userinfo || !issuer || !jwks_uri) throw new Error("VoidID discovery 缺少必要 endpoint 或 jwks_uri");
-  if (issuer !== VOIDID_ISSUER) throw new Error("VoidID discovery issuer 校验失败");
-  const issuerOrigin = new URL(issuer).origin;
-  for (const endpoint of [authorization, token, userinfo, jwks_uri]) {
-    const parsed = new URL(endpoint);
-    if (parsed.protocol !== "https:" || parsed.origin !== issuerOrigin) {
-      throw new Error("VoidID discovery endpoint 校验失败");
-    }
+async function refreshVoidIdReadiness() {
+  if (!isVoidIdConfigured.value || typeof window === "undefined") {
+    isVoidIdAvailable.value = false;
+    return;
   }
-  return { authorization, token, userinfo, issuer, jwks_uri };
+  if (voidIdReadinessPending) return;
+  voidIdReadinessPending = true;
+  try {
+    await readVoidIdReadiness();
+    isVoidIdAvailable.value = true;
+  } catch {
+    isVoidIdAvailable.value = false;
+  } finally {
+    voidIdReadinessPending = false;
+  }
 }
 async function connectVoidId() {
   if (typeof window === "undefined" || !isVoidIdConfigured.value) return;
   voididBusy.value = true; setError("");
   try {
-    const metadata = await discoverVoidId();
+    const metadata = await readVoidIdReadiness();
+    isVoidIdAvailable.value = true;
     const state = randomString();
     const verifier = randomString(48);
     const nonce = randomString();
@@ -103,7 +102,7 @@ async function connectVoidId() {
     sessionStorage.setItem(VOIDID_VERIFIER_KEY, verifier);
     sessionStorage.setItem(VOIDID_NONCE_KEY, nonce);
     sessionStorage.setItem(VOIDID_REDIRECT_KEY, VOIDID_REDIRECT_URI);
-    const url = new URL(metadata.authorization);
+    const url = new URL(metadata.authorization_endpoint);
     url.search = new URLSearchParams({
       response_type: "code",
       client_id: VOIDID_CLIENT_ID,
@@ -116,6 +115,7 @@ async function connectVoidId() {
     }).toString();
     window.location.assign(url.toString());
   } catch (e) {
+    isVoidIdAvailable.value = false;
     setError(e instanceof Error ? `VoidID 暂不可用，仍可使用 GitHub：${e.message}` : "VoidID 暂不可用，仍可使用 GitHub");
     voididBusy.value = false;
   }
@@ -162,12 +162,13 @@ async function handleVoidIdCallback() {
     const redirectUri = sessionStorage.getItem(VOIDID_REDIRECT_KEY);
     if (state !== expectedState || !verifier || !nonce || redirectUri !== VOIDID_REDIRECT_URI) throw new Error("VoidID state 或回调参数校验失败");
     if (callbackError) throw new Error(`VoidID 授权已取消：${params.get("error_description") || callbackError}`);
-    const metadata = await discoverVoidId();
-    const response = await fetch(metadata.token, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" }, body: new URLSearchParams({ grant_type: "authorization_code", code, client_id: VOIDID_CLIENT_ID, redirect_uri: redirectUri, code_verifier: verifier }).toString() });
+    const metadata = await readVoidIdReadiness();
+    isVoidIdAvailable.value = true;
+    const response = await fetch(metadata.token_endpoint, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" }, body: new URLSearchParams({ grant_type: "authorization_code", code, client_id: VOIDID_CLIENT_ID, redirect_uri: redirectUri, code_verifier: verifier }).toString() });
     const payload = await response.json() as Record<string, unknown>;
     if (!response.ok || typeof payload.access_token !== "string" || typeof payload.id_token !== "string") throw new Error("VoidID token 响应无效");
     const claims = await verifyVoidIdIdToken(payload.id_token, metadata, VOIDID_CLIENT_ID, nonce);
-    const profileResponse = await fetch(metadata.userinfo, { headers: { Accept: "application/json", Authorization: `Bearer ${payload.access_token}` } });
+    const profileResponse = await fetch(metadata.userinfo_endpoint, { headers: { Accept: "application/json", Authorization: `Bearer ${payload.access_token}` } });
     const profile = await profileResponse.json() as Record<string, unknown>;
     if (!profileResponse.ok || typeof profile.sub !== "string" || profile.sub !== claims.sub) throw new Error("VoidID userinfo subject 校验失败");
     voididIdentity.value = { name: typeof profile.name === "string" ? profile.name : undefined, email: typeof profile.email === "string" ? profile.email : undefined, sub: profile.sub };
@@ -220,7 +221,8 @@ async function lookup() { if (!username.value.trim()) return setError("请输入
 async function batchLookup() { const usernames = batchText.value.split(/[\n,]/).map((v) => v.trim()).filter(Boolean); if (!usernames.length) return setError("请输入至少一个 username"); busy.value = true; setError(""); try { result.value = await rest("/users/batch", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ usernames }) }); } catch (e) { setError(e instanceof Error ? e.message : "批查失败"); } finally { busy.value = false; } }
 function logout() { if (typeof window !== "undefined") [TOKEN_KEY, STATE_KEY, VERIFIER_KEY, REDIRECT_KEY, "duo.oauth.client_id", VOIDID_STATE_KEY, VOIDID_VERIFIER_KEY, VOIDID_NONCE_KEY, VOIDID_REDIRECT_KEY].forEach((key) => sessionStorage.removeItem(key)); accessToken.value = ""; voididIdentity.value = null; keys.value = []; createdKey.value = ""; }
 async function copyKey() { if (!createdKey.value) return; await navigator.clipboard.writeText(createdKey.value); copied.value = true; setTimeout(() => copied.value = false, 1500); }
-onMounted(async () => { readToken(); if (typeof window !== "undefined") { const params = new URLSearchParams(window.location.search); if (params.get("code") || params.get("error")) { if (!(await handleVoidIdCallback())) await handleCallback(); } } });
+onMounted(async () => { readToken(); if (typeof window !== "undefined") { if (isVoidIdConfigured.value) { void refreshVoidIdReadiness(); voidIdReadinessInterval = window.setInterval(() => void refreshVoidIdReadiness(), VOIDID_READINESS_INTERVAL_MS); } const params = new URLSearchParams(window.location.search); if (params.get("code") || params.get("error")) { if (!(await handleVoidIdCallback())) await handleCallback(); } } });
+onBeforeUnmount(() => { if (typeof window !== "undefined" && voidIdReadinessInterval !== undefined) { window.clearInterval(voidIdReadinessInterval); voidIdReadinessInterval = undefined; } });
 </script>
 
 <template>
@@ -228,7 +230,7 @@ onMounted(async () => { readToken(); if (typeof window !== "undefined") { const 
     <div class="pg-header"><div><p class="eyebrow">REST API · MCP tools</p><h2>Duolingo Userinfo Playground</h2><p class="muted">选择一个入口继续。VoidID 只提供可选的身份验证；GitHub OAuth 才是本服务 API Key 管理与 REST 调试的登录路径。</p><p v-if="voididIdentity" class="identity">{{ voididIdentity.name || voididIdentity.email || "VoidID 用户" }}<span v-if="voididIdentity.email"> · {{ voididIdentity.email }}</span></p></div></div>
     <div class="auth-panel" aria-labelledby="auth-title">
       <div><p class="auth-kicker">PLAYGROUND ACCESS</p><h3 id="auth-title">登录以管理 API Key</h3><p class="hint">GitHub OAuth 始终可用。VoidID 是可选入口，不会替代本服务的 GitHub 认证，也不会授予 REST 或 MCP 权限。</p></div>
-      <div class="auth-actions"><span v-if="isLoggedIn" class="status" role="status">GitHub 已连接</span><span v-if="voididIdentity" class="status voidid-status" role="status">VoidID 已验证</span><ThreeUiDotBorderButton v-if="isVoidIdConfigured && !voididIdentity" variant="neutral" :disabled="voididBusy" @click="connectVoidId">{{ voididBusy ? "VoidID 连接中…" : "使用 VoidID" }}</ThreeUiDotBorderButton><ThreeUiDotBorderButton v-if="!isLoggedIn" variant="brand" :disabled="oauthBusy" @click="connectGitHub">{{ oauthBusy ? "连接中…" : "继续使用 GitHub" }}</ThreeUiDotBorderButton><button v-else class="secondary" @click="logout">退出</button></div>
+      <div class="auth-actions"><span v-if="isLoggedIn" class="status" role="status">GitHub 已连接</span><span v-if="voididIdentity" class="status voidid-status" role="status">VoidID 已验证</span><ThreeUiDotBorderButton v-if="isVoidIdConfigured && isVoidIdAvailable && !voididIdentity" variant="neutral" :disabled="voididBusy" @click="connectVoidId">{{ voididBusy ? "VoidID 连接中…" : "使用 VoidID" }}</ThreeUiDotBorderButton><ThreeUiDotBorderButton v-if="!isLoggedIn" variant="brand" :disabled="oauthBusy" @click="connectGitHub">{{ oauthBusy ? "连接中…" : "继续使用 GitHub" }}</ThreeUiDotBorderButton><button v-else class="secondary" @click="logout">退出</button></div>
     </div>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <div class="grid">

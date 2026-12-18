@@ -1,9 +1,5 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
-
-export type VoidIdDiscovery = {
-  issuer: string;
-  jwks_uri: string;
-};
+import type { VoidIdDiscovery } from "./voidid-discovery";
 
 export type VerifiedVoidIdClaims = JWTPayload & {
   sub: string;
