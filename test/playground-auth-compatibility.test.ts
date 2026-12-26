@@ -47,6 +47,8 @@ describe("Playground optional VoidID authentication compatibility", () => {
     expect(refresh).toContain("isVoidIdAvailable.value = false");
     const template = source.slice(source.indexOf("<template>"));
     expect(template).toContain('v-if="isVoidIdConfigured && isVoidIdAvailable && !voididIdentity"');
+    expect(template).toContain('v-if="isVoidIdConfigured && isVoidIdAvailable && voididIdentity" class="identity"');
+    expect(template).toContain('v-if="isVoidIdConfigured && isVoidIdAvailable && voididIdentity" class="status voidid-status"');
     expect(template).toContain('v-if="!isLoggedIn"');
     expect(template).toContain("继续使用 GitHub");
     expect(source).toContain("VOIDID_READINESS_INTERVAL_MS = 60_000");
